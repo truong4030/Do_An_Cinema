@@ -1,0 +1,317 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: postgres
+    environment:
+      POSTGRES_DB: cinema_app
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cinema_app"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: ./migrate
+      dockerfile: Dockerfile
+    container_name: migrate
+    environment:
+      DB_DSN: postgres://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      DB_PASSWORD: postgres
+      REDIS_URL: redis://redis:6379/0
+    command: ["upseed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  movie-service:
+    build:
+      context: ./movie-service
+      dockerfile: Dockerfile
+    container_name: movie-service
+    ports:
+      - "8083:8083"
+      - "50053:50053"
+    env_file:
+      - ./movie-service/.env
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  user-service:
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile
+    container_name: user-service
+    env_file:
+      - ./user-service/.env
+    environment:
+      - DB_HOST=postgres
+      - POSTGRES_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=cinema_app
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_URL=redis://redis:6379
+    ports:
+      - "8005:8005"
+      - "50051:50051"
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    ports:
+      - "3001:3001"
+      - "50052:50052"
+    env_file:
+      - ./auth-service/.env
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_URL=redis://redis:6379
+      - AUTH_RPC=user-service:50051
+      - USER_RPC=user-service:50051
+      - USER_SERVICE_URL=user-service:50051
+      - USER_SERVICE_HOST=user-service
+      - USER_SERVICE_PORT=50051
+      - USER_GRPC_ADDRESS=user-service:50051
+      - USER_GRPC_HOST=user-service
+      - USER_GRPC_PORT=50051
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      user-service:
+        condition: service_started
+
+  notification-service:
+    build:
+      context: ./notification-service
+      dockerfile: Dockerfile
+    container_name: notification-service
+    environment:
+      - REDIS_PUBSUB_URL=redis://redis:6379/1
+      - REDIS_PUBSUB_READONLY_URL=redis://redis:6379/1
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=cinema_app
+    env_file:
+      - ./notification-service/.env
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  booking-service:
+    build:
+      context: ./booking-service
+      dockerfile: Dockerfile
+    container_name: booking-service
+    ports:
+      - "8082:8082"
+      - "51082:50082"
+    env_file:
+      - ./booking-service/.env
+    environment:
+      - AUTH_SERVICE_GRPC_URL=auth-service:50052
+      - MOVIE_SERVICE_GRPC_URL=movie-service:50053
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  payment-service:
+    build:
+      context: ./payment-service
+      dockerfile: Dockerfile
+    container_name: payment-service
+    ports:
+      - "8086:8086"
+    environment:
+      - DB_CONNECTION=postgres
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=cinema_app
+      - DB_DSN=postgresql://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      - DB_READONLY_DSN=postgresql://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      - DB_READONLY_PASSWORD=postgres
+      - DB_MAX_OPEN_CONNECTIONS=100
+      - REDIS_URL=redis://redis:6379/0
+      - REDIS_CACHE_URL=redis://redis:6379/1
+      - REDIS_CACHE_READONLY_URL=redis://redis:6379/1
+      - REDIS_PUBSUB_URL=redis://redis:6379/1
+      - REDIS_PUBSUB_URL_READONLY=redis://redis:6379/1
+      - REDIS_PUBSUB_READONLY_URL=redis://redis:6379/1
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    env_file:
+      - ./api-gateway/.env
+    ports:
+      - "8000:8000"
+    environment:
+      - AUTH_SERVICE_URL=auth-service:50052
+      - USER_SERVICE_URL=user-service:50051
+      - AUTH_RPC=auth-service:50052
+      - USER_RPC=user-service:50051
+      - USER_SERVICE_GRPC_HOST=user-service
+      - USER_SERVICE_GRPC_PORT=50051
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      auth-service:
+        condition: service_started
+      user-service:
+        condition: service_started
+
+  worker-service:
+    build:
+      context: ./worker-service
+      dockerfile: Dockerfile
+    container_name: worker-service
+    environment:
+      - DB_CONNECTION=postgres
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=cinema_app
+      - DB_DSN=postgresql://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      - DB_READONLY_DSN=postgresql://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      - DB_READONLY_PASSWORD=postgres
+      - DB_MAX_OPEN_CONNECTIONS=100
+      - REDIS_URL=redis://redis:6379/0
+      - REDIS_CACHE_URL=redis://redis:6379/1
+      - REDIS_CACHE_READONLY_URL=redis://redis:6379/1
+      - REDIS_PUBSUB_URL=redis://redis:6379/1
+      - REDIS_PUBSUB_URL_READONLY=redis://redis:6379/1
+      - REDIS_PUBSUB_READONLY_URL=redis://redis:6379/1
+      - GEMINI_API_KEY=key_gemini_cua_ban
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  analytics-service:
+    build:
+      context: ./analytics-service
+      dockerfile: Dockerfile
+    container_name: analytics-service
+    env_file:
+      - ./analytics-service/.env
+    ports:
+      - "8087:8087"
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  chatbot:
+    build:
+      context: ./chatbot
+      dockerfile: Dockerfile
+    container_name: chatbot
+    env_file:
+      - ./chatbot/.env
+    ports:
+      - "8089:8089"
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./FE
+      dockerfile: Dockerfile
+    container_name: frontend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    container_name: nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+    depends_on:
+      api-gateway:
+        condition: service_started
+      notification-service:
+        condition: service_started
+      frontend:
+        condition: service_started
+
+volumes:
+  postgres-data:
+  redis-data:
+
+networks:
+  default:
+    name: cinema-network
