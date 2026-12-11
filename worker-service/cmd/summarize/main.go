@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -20,21 +19,11 @@ func init() {
 }
 
 func main() {
-	geminiAPIKeysStr := os.Getenv("GEMINI_API_KEY")
-	if geminiAPIKeysStr == "" {
-		log.Fatal("GEMINI_API_KEY environment variable is required")
-	}
-
-	geminiAPIKeys := parseAPIKeys(geminiAPIKeysStr)
-	if len(geminiAPIKeys) == 0 {
-		log.Fatal("At least one valid Gemini API key is required")
-	}
-
 	ctn := container.New()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	worker, err := summarize.NewWorker(ctn, geminiAPIKeys)
+	worker, err := summarize.NewWorker(ctn)
 	if err != nil {
 		log.Fatal("Failed to create summarization worker:", err)
 	}
@@ -51,18 +40,4 @@ func main() {
 
 	cancel()
 	time.Sleep(2 * time.Second)
-}
-
-func parseAPIKeys(keysStr string) []string {
-	keys := strings.Split(keysStr, ",")
-	result := make([]string, 0, len(keys))
-
-	for _, key := range keys {
-		trimmed := strings.TrimSpace(key)
-		if trimmed != "" {
-			result = append(result, trimmed)
-		}
-	}
-
-	return result
 }

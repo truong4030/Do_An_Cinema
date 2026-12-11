@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { FaArrowLeft, FaShoppingCart, FaCreditCard } from 'react-icons/fa'
 import Header from '../../components/Header'
 import SeatGrid from '../../components/SeatGrid'
@@ -13,6 +13,8 @@ import { useLockedSeats } from '../../hooks/useLockedSeats'
 const BookingPage = () => {
   const { showtimeId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const resumeCheckoutHandled = useRef(false)
 
   const [movie, setMovie] = useState(null)
   const [showtime, setShowtime] = useState(null)
@@ -34,6 +36,43 @@ const BookingPage = () => {
   useEffect(() => {
     fetchBookingData().then()
   }, [showtimeId])
+
+  useEffect(() => {
+    if (!location.state?.resumeCheckout || loading || resumeCheckoutHandled.current) return
+
+    resumeCheckoutHandled.current = true
+    navigate(location.pathname, { replace: true, state: null })
+
+    const savedCheckout = sessionStorage.getItem('pendingBookingCheckout')
+    sessionStorage.removeItem('pendingBookingCheckout')
+    if (!savedCheckout) {
+      alert('Không tìm thấy thông tin ghế đã chọn. Vui lòng chọn ghế lại.')
+      return
+    }
+
+    try {
+      const checkout = JSON.parse(savedCheckout)
+      if (checkout.showtimeId !== showtimeId || !Array.isArray(checkout.seatIds)) {
+        alert('Thông tin đặt vé không hợp lệ. Vui lòng chọn ghế lại.')
+        return
+      }
+
+      const restoredSeats = checkout.seatIds
+        .map((seatId) => seats.find((seat) => seat.id === seatId))
+        .filter(Boolean)
+
+      setSelectedSeats(restoredSeats)
+      if (restoredSeats.length !== checkout.seatIds.length) {
+        alert('Một số ghế đã không còn khả dụng. Vui lòng kiểm tra và chọn lại.')
+        return
+      }
+
+      createBookingForSeats(restoredSeats)
+    } catch (err) {
+      console.error('Error restoring pending booking checkout:', err)
+      alert('Không thể khôi phục lựa chọn ghế. Vui lòng chọn lại.')
+    }
+  }, [location.pathname, location.state, loading, navigate, seats, showtimeId])
 
   const fetchBookingData = async () => {
     try {
@@ -88,11 +127,19 @@ const BookingPage = () => {
   const handleProceedToPayment = async () => {
     const token = localStorage.getItem('token')
     if (!token) {
+      sessionStorage.setItem('pendingBookingCheckout', JSON.stringify({
+        showtimeId,
+        seatIds: selectedSeats.map((seat) => seat.id),
+      }))
       navigate('/login')
       return
     }
 
-    if (selectedSeats.length === 0) {
+    createBookingForSeats(selectedSeats)
+  }
+
+  const createBookingForSeats = async (seatsToBook) => {
+    if (seatsToBook.length === 0) {
       alert('Vui lòng chọn ít nhất một ghế')
       return
     }
@@ -100,8 +147,8 @@ const BookingPage = () => {
     try {
       const bookingData = {
         showtime_id: showtimeId,
-        seat_ids: selectedSeats.map(seat => seat.id),
-        total_amount: calculateTotal(),
+        seat_ids: seatsToBook.map(seat => seat.id),
+        total_amount: calculateBookingTotal(seatsToBook, showtime.base_price),
         booking_type: 'ONLINE'
       }
 

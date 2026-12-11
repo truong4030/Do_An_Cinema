@@ -7,6 +7,7 @@ import { userClient } from '../services/userGrpcClient.js';
 import {redisClient, redisPubSubClient} from '../config/redis.js';
 import { PermissionService } from '../services/permissionService.js';
 import { TokenService } from '../services/tokenService.js';
+import { createLoginChallenge } from '../services/securityService.js';
 import {
   ErrorMessages,
   HttpStatus,
@@ -279,6 +280,16 @@ class AuthController {
 
       if (userRole !== 'customer') {
         res.status(HttpStatus.FORBIDDEN).json({ message: 'Bạn không có quyền truy cập vào hệ thống.' });
+        return;
+      }
+
+      if (userResp.user.two_factor_enabled) {
+        const challengeId = await createLoginChallenge(userResp.user.id, userResp.user.email);
+        res.json({
+          requiresTwoFactor: true,
+          challengeId,
+          message: `Mã xác minh đã được gửi đến ${userResp.user.email}`
+        });
         return;
       }
 

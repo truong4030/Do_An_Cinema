@@ -58,10 +58,11 @@ func NewEmailService(i *do.Injector) (*EmailService, error) {
 }
 
 type emailTemplate struct {
-	Subject     string
-	BodyFunc    func(data any) string
-	NotiTitle   models.NotificationTitle
-	NotiContent string
+	Subject          string
+	BodyFunc         func(data any) string
+	NotiTitle        models.NotificationTitle
+	NotiContent      string
+	SkipNotification bool
 }
 
 var emailTemplates = map[string]emailTemplate{
@@ -76,6 +77,11 @@ var emailTemplates = map[string]emailTemplate{
 		BodyFunc:    forgotPasswordBody,
 		NotiTitle:   models.NotificationForgotPassword,
 		NotiContent: "Please reset your password with code",
+	},
+	"security_otp": {
+		Subject:          "HQ Cinema security code",
+		BodyFunc:         securityOtpBody,
+		SkipNotification: true,
 	},
 	"booking_success": {
 		Subject:     "Booking success",
@@ -100,7 +106,7 @@ type TopicHandler struct {
 func (e *EmailService) SubscribeEmailNotificationQueue(ctx context.Context) error {
 	handlers := []TopicHandler{
 		{
-			Topics:      []string{"email_verify", "forgot_password"},
+			Topics:      []string{"email_verify", "forgot_password", "security_otp"},
 			UnmarshalFn: types.UnmarshalEmailVerify,
 			HandleFn:    e.handleTemplatedEmail,
 		},
@@ -187,7 +193,9 @@ func (e *EmailService) handleTemplatedEmail(ctx context.Context, msg *pubsub.Mes
 		return fmt.Errorf("send email [%s]: %w", msg.Topic, err)
 	}
 
-	go e.createNotificationAsync(ctx, extractUserID(msg), tmpl.NotiTitle, tmpl.NotiContent)
+	if !tmpl.SkipNotification {
+		go e.createNotificationAsync(ctx, extractUserID(msg), tmpl.NotiTitle, tmpl.NotiContent)
+	}
 
 	return nil
 }
@@ -261,6 +269,15 @@ func verifyEmailBody(data any) string {
 func forgotPasswordBody(data any) string {
 	m := data.(*types.EmailVerifyMessage)
 	return renderForgotPassword(m.VerifyCode, m.VerifyURL)
+}
+
+func securityOtpBody(data any) string {
+	m := data.(*types.EmailVerifyMessage)
+	return emailTemplateHTML("🔐 HQ Cinema security verification", `
+		<p>Use this one-time code to verify your sign-in or security change:</p>
+		<p class="otp">`+m.VerifyCode+`</p>
+		<p>This code expires in five minutes. If you did not request it, you can ignore this email.</p>
+	`)
 }
 
 func bookingSuccessBody(data any) string {

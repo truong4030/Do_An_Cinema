@@ -19,10 +19,15 @@ import {
 } from 'react-icons/fa'
 import { useLocation, useNavigate } from 'react-router-dom'
 
+const SIDEBAR_PREFERENCE_KEY = 'adminSidebarOpen'
+
 export default function AdminLayout({ children }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => (
+    window.innerWidth >= 1024 &&
+    sessionStorage.getItem(SIDEBAR_PREFERENCE_KEY) !== 'false'
+  ))
   const [adminUser, setAdminUser] = useState(() => 
     JSON.parse(localStorage.getItem('adminUser') || '{}')
   )
@@ -31,7 +36,10 @@ export default function AdminLayout({ children }) {
   // Auto-open/close sidebar based on screen size
   useEffect(() => {
     const handleResize = () => {
-      setIsSidebarOpen(window.innerWidth >= 1024)
+      setIsSidebarOpen(
+        window.innerWidth >= 1024 &&
+        sessionStorage.getItem(SIDEBAR_PREFERENCE_KEY) !== 'false'
+      )
     }
 
     handleResize()
@@ -157,8 +165,18 @@ export default function AdminLayout({ children }) {
             <div className="flex items-center gap-4">
               <button
                 type="button"
-                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-                className="lg:hidden p-2 rounded-lg bg-transparent border-none text-white cursor-pointer transition-colors duration-150 hover:bg-white/10 flex items-center justify-center"
+                onClick={() => {
+                  setIsSidebarOpen((isOpen) => {
+                    const nextIsOpen = !isOpen
+                    if (window.innerWidth >= 1024) {
+                      sessionStorage.setItem(SIDEBAR_PREFERENCE_KEY, String(nextIsOpen))
+                    }
+                    return nextIsOpen
+                  })
+                }}
+                aria-label={isSidebarOpen ? 'Thu gọn menu' : 'Mở menu'}
+                aria-expanded={isSidebarOpen}
+                className="p-2 rounded-lg bg-transparent border-none text-white cursor-pointer transition-colors duration-150 hover:bg-white/10 flex items-center justify-center"
               >
                 {isSidebarOpen ? <FaTimes size={20} /> : <FaBars size={20} />}
               </button>
@@ -201,7 +219,7 @@ export default function AdminLayout({ children }) {
         <aside
           className={`${
             isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-          } lg:translate-x-0 fixed lg:static z-40 w-64 h-[calc(100vh-4rem)] transition-transform duration-300 bg-white border-r border-gray-200 overflow-y-auto`}
+          } ${isSidebarOpen ? 'lg:w-64' : 'lg:w-0'} fixed lg:static z-40 w-64 shrink-0 h-[calc(100vh-4rem)] transition-all duration-300 bg-white border-r border-gray-200 overflow-y-auto overflow-x-hidden`}
         >
           {isSidebarOpen && (
             <div
@@ -237,7 +255,9 @@ export default function AdminLayout({ children }) {
                       key={item.path}
                       onClick={() => {
                         navigate(item.path)
-                        setIsSidebarOpen(false)
+                        if (window.innerWidth < 1024) {
+                          setIsSidebarOpen(false)
+                        }
                       }}
                       className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg border-none cursor-pointer transition-all duration-150 text-sm relative ${
                         isActive
@@ -256,13 +276,13 @@ export default function AdminLayout({ children }) {
             <div className="absolute bottom-0 left-0 right-0 p-4 bg-gray-50 border-t border-gray-200">
               <div className="text-center text-xs text-gray-400">
                 <p className="m-0">HQ Cinema Admin v1.0</p>
-                <p className="mt-1 m-0">© 2025 All rights reserved</p>
+                <p className="mt-1 m-0">© 2026 All rights reserved</p>
               </div>
             </div>
           </div>
         </aside>
 
-        <main className="flex-1 min-h-[calc(100vh-4rem)] bg-gray-50">
+        <main className="flex-1 min-w-0 min-h-[calc(100vh-4rem)] bg-gray-50">
           <div className="p-8">
             <div className="max-w-[1400px] mx-auto">{children}</div>
           </div>

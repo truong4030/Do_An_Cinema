@@ -80,7 +80,7 @@ export default function NewsPage() {
         <Card>
           <div>
             <h1 className="text-3xl font-bold text-gray-900 mb-2">Quản lý tin tức</h1>
-            <p className="text-gray-600">Quản lý tin tức AI tổng hợp trong hệ thống</p>
+            <p className="text-gray-600">Quản lý tin tức được tổng hợp từ nguồn RSS</p>
           </div>
         </Card>
 

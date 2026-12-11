@@ -6,6 +6,8 @@ export const chatbotService = {
       const response = await apiClient.post('/chatbot/message', {
         message,
         conversation_id: conversationId,
+      }, {
+        timeout: 180000,
       })
       return response.data
     } catch (error) {

@@ -3,38 +3,50 @@ import { FaBell, FaCheck, FaCheckDouble, FaTimes, FaTrash, FaChevronLeft, FaChev
 import notificationService from '../services/notificationService'
 import websocketService from '../services/websocketService'
 
-const NotificationPanel = ({ userId, isOpen, onClose }) => {
+const NotificationPanel = ({ userId, isOpen, onClose, onUnreadCountChange }) => {
   const [notifications, setNotifications] = useState([])
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [loading, setLoading] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const panelRef = useRef(null)
+  const loadingRef = useRef(false)
   const pageSize = 10
 
-  const loadNotifications = async (pageNum = 1) => {
-    if (loading) return
-
+  const loadNotifications = useCallback(async (pageNum = 1) => {
+    if (!userId || loadingRef.current) return
+    loadingRef.current = true
     setLoading(true)
     try {
-      const response = await notificationService.getNotifications(userId, pageNum, pageSize, 'sent')
+      const response = await notificationService.getNotifications(
+        userId,
+        pageNum,
+        pageSize,
+        'pending,sent,read'
+      )
       setNotifications(response.data?.notifications || [])
-      setTotalPages(response.data?.page_info?.total_pages || 0)
+      setTotalPages(response.data?.page_info?.total_pages || 1)
     } catch (error) {
       console.error('Failed to load notifications:', error)
     } finally {
+      loadingRef.current = false
       setLoading(false)
     }
-  }
+  }, [userId])
 
-  const loadUnreadCount = async () => {
+  const loadUnreadCount = useCallback(async () => {
+    if (!userId) return
     try {
       const response = await notificationService.getUnreadCount(userId)
-      setUnreadCount(response.data?.count || 0)
+      const count = response.data?.unread_count || 0
+      setUnreadCount(count)
+      if (onUnreadCountChange) {
+        onUnreadCountChange(count)
+      }
     } catch (error) {
       console.error('Failed to load unread count:', error)
     }
-  }
+  }, [userId, onUnreadCountChange])
 
   useEffect(() => {
     if (isOpen && userId) {
@@ -42,7 +54,7 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
       loadNotifications(1)
       loadUnreadCount()
     }
-  }, [isOpen, userId])
+  }, [isOpen, userId, loadNotifications, loadUnreadCount])
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -65,7 +77,8 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
 
     const handleNotification = () => {
       loadUnreadCount()
-      if (isOpen && page === 1) {
+      if (isOpen) {
+        setPage(1)
         loadNotifications(1)
       }
     }
@@ -75,7 +88,7 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
     return () => {
       websocketService.removeNotificationListener(handleNotification)
     }
-  }, [userId])
+  }, [userId, isOpen, loadNotifications, loadUnreadCount])
 
   const handleNextPage = () => {
     if (page < totalPages && !loading) {
@@ -105,13 +118,27 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
     }
   }
 
+  const handleDelete = async (notificationId) => {
+    try {
+      await notificationService.deleteNotification(userId, notificationId)
+      setNotifications((prev) => prev.filter((notification) => notification.id !== notificationId))
+      loadUnreadCount()
+    } catch (error) {
+      console.error('Failed to delete notification:', error)
+    }
+  }
+
   const handleMarkAllAsRead = async () => {
     try {
-      const unreadIds = notifications.filter((n) => n.status !== 'READ').map((n) => n.id)
+      const unreadIds = notifications
+        .filter((n) => String(n.status).toUpperCase() !== 'READ')
+        .map((n) => n.id)
       if (unreadIds.length === 0) return
 
-      await notificationService.markNotificationAsRead(userId, unreadIds, 'READ')
-      setNotifications((prev) => prev.map((n) => (n.id === unreadIds ? { ...n, status: 'READ' } : n)))
+      await notificationService.markNotificationsAsRead(userId, unreadIds)
+      setNotifications((prev) =>
+        prev.map((n) => (unreadIds.includes(n.id) ? { ...n, status: 'READ' } : n))
+      )
       loadUnreadCount()
     } catch (error) {
       console.error('Failed to mark notifications as read:', error)
@@ -119,9 +146,10 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
   }
 
   const getNotificationIcon = (title) => {
-    if (title.includes('Booking')) return '🎬'
-    if (title.includes('Email')) return '✉️'
-    if (title.includes('Password')) return '🔑'
+    const normalizedTitle = String(title || '').toLowerCase()
+    if (normalizedTitle.includes('booking')) return '🎬'
+    if (normalizedTitle.includes('email')) return '✉️'
+    if (normalizedTitle.includes('password')) return '🔑'
     return '🔔'
   }
 
@@ -194,7 +222,7 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
           <div
             key={notification.id || index}
             className={`border-b border-gray-800 hover:bg-gray-800/50 transition-colors duration-200 ${
-              notification.status !== 'read' ? 'bg-red-900/10' : ''
+              String(notification.status).toUpperCase() !== 'READ' ? 'bg-red-900/10' : ''
             }`}
           >
             <div className="px-4 py-3">
@@ -209,7 +237,7 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
                         <h4 className="text-white font-semibold text-sm truncate">
                           {notification.title}
                         </h4>
-                        {notification.status !== 'read' && (
+                        {String(notification.status).toUpperCase() !== 'READ' && (
                           <div className="w-2 h-2 bg-red-500 rounded-full flex-shrink-0"></div>
                         )}
                       </div>
@@ -221,7 +249,7 @@ const NotificationPanel = ({ userId, isOpen, onClose }) => {
                       </p>
                     </div>
                     <div className="flex items-center space-x-1 ml-2">
-                      {notification.status !== 'read' && (
+                      {String(notification.status).toUpperCase() !== 'READ' && (
                         <button
                           type="button"
                           onClick={() => handleMarkAsRead(notification.id)}

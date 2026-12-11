@@ -51,16 +51,22 @@ const TicketSearchPage = () => {
       setError('')
       setSuccess('')
 
-      await delay(1500)
+      let ticketsData = []
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const response = await bookingService.searchTickets(bookingId, '')
+        if (response.code !== 200 || !response.data) {
+          setError('Không thể tìm kiếm vé')
+          return
+        }
 
-      const response = await bookingService.searchTickets(bookingId, '')
+        ticketsData = response.data.tickets || []
+        if (ticketsData.length > 0 || attempt === 5) {
+          break
+        }
 
-      if (response.code !== 200 || !response.data) {
-        setError('Không thể tìm kiếm vé')
-        return
+        await delay(500)
       }
 
-      const ticketsData = response.data.tickets || []
       setTickets(ticketsData)
 
       if (ticketsData.length === 0) {
@@ -87,8 +93,6 @@ const TicketSearchPage = () => {
     try {
       setLoading(true)
 
-      await delay(1500)
-
       const response = await bookingService.searchTickets(
         searchType === 'booking_id' ? searchValue : '',
         searchType === 'showtime_id' ? searchValue : ''
@@ -113,8 +117,15 @@ const TicketSearchPage = () => {
     }
   }
 
-  const handleExportTicket = async (ticketId) => {
-    const confirmed = window.confirm('Bạn có chắc chắn muốn xuất vé này? Vé sẽ được đánh dấu là đã sử dụng.')
+  const handleExportTicket = (ticket) => {
+    setError('')
+    setSuccess('')
+    setExportedTicket(ticket)
+    setShowTicketModal(true)
+  }
+
+  const handleMarkTicketAsUsed = async (ticketId) => {
+    const confirmed = window.confirm('Bạn có chắc chắn muốn đánh dấu vé này là đã sử dụng?')
     if (!confirmed) {
       return
     }
@@ -127,23 +138,15 @@ const TicketSearchPage = () => {
       const response = await bookingService.markTicketAsUsed(ticketId)
 
       if (response.code === 200) {
-        setSuccess('Xuất vé thành công!')
-
-        const ticket = tickets.find(t => t.id === ticketId)
-
-        if (ticket) {
-          setExportedTicket(ticket)
-          setShowTicketModal(true)
-        }
-
+        setSuccess('Đã đánh dấu vé là đã sử dụng.')
         setTickets(tickets.map(t =>
           t.id === ticketId ? { ...t, status: 'USED' } : t
         ))
       } else {
-        setError('Không thể xuất vé')
+        setError('Không thể cập nhật trạng thái vé')
       }
     } catch (err) {
-      setError('Có lỗi xảy ra khi xuất vé')
+      setError('Có lỗi xảy ra khi cập nhật trạng thái vé')
       console.error('Error marking ticket as used:', err)
     } finally {
       setLoading(false)
@@ -320,16 +323,24 @@ const TicketSearchPage = () => {
                         </div>
                       </div>
 
-                      {!isUsed && (
+                      <div className="flex flex-col gap-2">
                         <button
-                          onClick={() => handleExportTicket(ticket.id)}
-                          disabled={loading}
-                          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 text-sm font-medium whitespace-nowrap"
+                          onClick={() => handleExportTicket(ticket)}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 text-sm font-medium whitespace-nowrap"
                         >
                           <FaTicketAlt />
-                          Xuất vé
+                          In vé
                         </button>
-                      )}
+                        {!isUsed && (
+                          <button
+                            onClick={() => handleMarkTicketAsUsed(ticket.id)}
+                            disabled={loading}
+                            className="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm font-medium whitespace-nowrap"
+                          >
+                            Đánh dấu đã sử dụng
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )

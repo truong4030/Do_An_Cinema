@@ -121,7 +121,7 @@ func setDefaults() {
 	viper.SetDefault("server.port", "8000")
 	viper.SetDefault("server.host", "0.0.0.0")
 	viper.SetDefault("server.read_timeout", 30)
-	viper.SetDefault("server.write_timeout", 30)
+	viper.SetDefault("server.write_timeout", 160)
 	viper.SetDefault("server.idle_timeout", 120)
 
 	// B defaults
@@ -162,8 +162,8 @@ func setDefaults() {
 
 	viper.SetDefault("services.chatbot.url", "http://localhost:8089")
 	viper.SetDefault("services.chatbot.health_check_path", "/health")
-	viper.SetDefault("services.chatbot.timeout", 30)
-	viper.SetDefault("services.chatbot.retries", 3)
+	viper.SetDefault("services.chatbot.timeout", 150)
+	viper.SetDefault("services.chatbot.retries", 0)
 
 	// C defaults
 	viper.SetDefault("redis.address", "localhost:6379")

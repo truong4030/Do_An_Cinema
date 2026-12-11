@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import { FaArrowLeft } from 'react-icons/fa'
 import AdminLayout from '../../components/admin/AdminLayout'
 import PaymentMethods from '../../components/payment/PaymentMethods'
@@ -9,6 +9,7 @@ import apiClient from '../../services/apiClient'
 const BoxOfficePaymentPage = () => {
   const { bookingId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [booking, setBooking] = useState(null)
   const [payment, setPayment] = useState(null)
@@ -67,6 +68,15 @@ const BoxOfficePaymentPage = () => {
   }
 
   const handlePaymentSuccess = () => {
+    const boxOfficeSale = location.state?.boxOfficeSale
+    if (boxOfficeSale) {
+      navigate('/admin/box-office', {
+        replace: true,
+        state: { completedBooking: boxOfficeSale },
+      })
+      return
+    }
+
     navigate(`/admin/ticket-search?bookingId=${bookingId}`)
   }
 

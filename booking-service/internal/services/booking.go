@@ -23,9 +23,15 @@ import (
 var (
 	ErrInvalidBookingData = fmt.Errorf("invalid booking data")
 	ErrBookingNotFound    = fmt.Errorf("booking not found")
+	ErrBookingCancelled   = fmt.Errorf("booking is cancelled")
 	ErrTicketNotFound     = fmt.Errorf("ticket not found")
 	ErrSeatAlreadyLocked  = fmt.Errorf("one or more seats are already locked")
 	ErrSeatAlreadyBooked  = fmt.Errorf("one or more seats are already booked")
+)
+
+const (
+	pendingBookingPaymentTimeout = 5 * time.Minute
+	pendingBookingExpiryInterval = 10 * time.Second
 )
 
 type BookingService struct {
@@ -322,7 +328,8 @@ func (s *BookingService) UpdateBookingStatus(ctx context.Context, bookingId stri
 		return "", fmt.Errorf("invalid booking status: %s", status)
 	}
 
-	err := datastore.UpdateBookingStatus(ctx, s.db, bookingId, models.BookingStatus(status))
+	bookingStatus := models.BookingStatus(status)
+	err := datastore.UpdateBookingStatus(ctx, s.db, bookingId, bookingStatus)
 	if err != nil {
 		return "", fmt.Errorf("failed to update booking status: %w", err)
 	}
@@ -332,7 +339,41 @@ func (s *BookingService) UpdateBookingStatus(ctx context.Context, bookingId stri
 		return "", fmt.Errorf("failed to get booking: %w", err)
 	}
 
+	if bookingStatus == models.BookingStatusConfirmed && booking.Status == models.BookingStatusCancelled {
+		return "", ErrBookingCancelled
+	}
+
 	return booking.UserId, nil
+}
+
+func (s *BookingService) RunPendingBookingExpiry(ctx context.Context) {
+	ticker := time.NewTicker(pendingBookingExpiryInterval)
+	defer ticker.Stop()
+
+	s.expirePendingBookings(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.expirePendingBookings(ctx)
+		}
+	}
+}
+
+func (s *BookingService) expirePendingBookings(ctx context.Context) {
+	expiredCount, err := datastore.CancelExpiredOnlineBookings(
+		ctx,
+		s.db,
+		time.Now().Add(-pendingBookingPaymentTimeout),
+	)
+	if err != nil {
+		logrus.WithError(err).Error("Failed to expire unpaid bookings")
+		return
+	}
+	if expiredCount > 0 {
+		logrus.Infof("Cancelled %d unpaid bookings older than %s", expiredCount, pendingBookingPaymentTimeout)
+	}
 }
 
 type BookingDetailsResult struct {

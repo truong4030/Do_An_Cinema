@@ -48,6 +48,40 @@ function App() {
     }
   }, [token])
 
+  useEffect(() => {
+    const handlePageHide = () => {
+      websocketService.disconnect({ preserveListeners: true })
+    }
+
+    const handlePageShow = (event) => {
+      if (!event.persisted || !localStorage.getItem('token')) {
+        return
+      }
+
+      const user = localStorage.getItem('user')
+      if (!user) {
+        return
+      }
+
+      try {
+        const userData = JSON.parse(user)
+        if (userData.id) {
+          websocketService.connect(userData.id.toString())
+        }
+      } catch (error) {
+        console.error('Error parsing user data:', error)
+      }
+    }
+
+    window.addEventListener('pagehide', handlePageHide)
+    window.addEventListener('pageshow', handlePageShow)
+
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      window.removeEventListener('pageshow', handlePageShow)
+    }
+  }, [])
+
   const shouldShowChatbot = !['/login', '/register', '/admin/login', '/verify'].includes(
     location.pathname
   )

@@ -1,16 +1,19 @@
-import { Pool } from 'pg'
-import crypto from 'crypto'
 import { GoogleGenAI } from '@google/genai'
-import { Chat } from '../models/index.js'
+import crypto from 'crypto'
+import { Pool } from 'pg'
 import { ChatDatastore, ChunkDatastore } from '../datastore/index.js'
-import {
-    CACHE_TTL_12_HOUR,
-    CacheManager,
-} from '../pkg/caching/index.js'
+import { Chat } from '../models/index.js'
+import { CACHE_TTL_12_HOUR, CacheManager } from '../pkg/caching/index.js'
 import { KeyManager } from '../pkg/keyManager/index.js'
-import { EmbeddingService } from './EmbeddingService.js'
 import { QuestionResponse, SimilarDocument } from '../types/index.js'
-import { validateAndSanitizeContext, validateQuestion, retryWithApiKey, logger } from '../utils/index.js'
+import {
+    isServiceUnavailable,
+    logger,
+    retryWithApiKey,
+    validateAndSanitizeContext,
+    validateQuestion,
+} from '../utils/index.js'
+import { EmbeddingService } from './EmbeddingService.js'
 
 export class ChatService {
     private embeddingService: EmbeddingService
@@ -135,19 +138,44 @@ Hãy trả lời câu hỏi của khách hàng dựa trên thông tin tham khả
 
         const prompt = systemRole + userDataSection
 
+        const primaryModel = process.env.CHAT_MODEL || 'gemini-3.8-flash'
+        const fallbackModel = process.env.CHAT_FALLBACK_MODEL || 'gemini-3.5-flash-lite'
+        let useFallbackModel = false
+
         const responseText = await retryWithApiKey(this.keyManager, async (apiKey) => {
             const ai = new GoogleGenAI({ apiKey })
 
-            const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: prompt,
-                config: {
-                    maxOutputTokens: 1000,
-                    temperature: 0.7,
-                },
-            })
+            const generateWithModel = (model: string) =>
+                ai.models.generateContent({
+                    model,
+                    contents: prompt,
+                    config: {
+                        maxOutputTokens: 1000,
+                        temperature: 0.7,
+                    },
+                })
 
-            return response.text
+            if (useFallbackModel) {
+                const response = await generateWithModel(fallbackModel)
+                return response.text
+            }
+
+            try {
+                const response = await generateWithModel(primaryModel)
+                return response.text
+            } catch (error) {
+                if (fallbackModel === primaryModel || !isServiceUnavailable(error)) {
+                    throw error
+                }
+
+                logger.warn('Primary chat model unavailable; trying fallback model', {
+                    primaryModel,
+                    fallbackModel,
+                })
+                useFallbackModel = true
+                const response = await generateWithModel(fallbackModel)
+                return response.text
+            }
         })
 
         if (!responseText) {

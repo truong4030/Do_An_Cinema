@@ -33,6 +33,26 @@ import RegisterPage from '../pages/client/RegisterPage'
 import ShowtimePage from '../pages/client/ShowtimePage'
 import VerifyOtpPage from '../pages/client/VerifyOtpPage'
 
+const getAuthenticatedLoginRedirect = () => {
+  const pendingCheckout = sessionStorage.getItem('pendingBookingCheckout')
+  if (!pendingCheckout) return { to: '/' }
+
+  try {
+    const checkout = JSON.parse(pendingCheckout)
+    if (typeof checkout.showtimeId === 'string' && Array.isArray(checkout.seatIds)) {
+      return {
+        to: `/showtimes/${encodeURIComponent(checkout.showtimeId)}/booking`,
+        state: { resumeCheckout: true },
+      }
+    }
+  } catch (error) {
+    console.error('Invalid saved booking checkout:', error)
+    sessionStorage.removeItem('pendingBookingCheckout')
+  }
+
+  return { to: '/' }
+}
+
 const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
   const ProtectedRoute = ({ children }) => {
     return token ? children : <Navigate to="/login" replace />
@@ -92,9 +112,9 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
         path="/login"
         element={
           !token ? (
-            <LoginPage onLogin={() => window.location.reload()} />
+            <LoginPage onLogin={setToken} />
           ) : (
-            <Navigate to="/" replace />
+            <Navigate {...getAuthenticatedLoginRedirect()} replace />
           )
         }
       />

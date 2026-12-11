@@ -41,7 +41,7 @@ export const formatDateForAPI = (date) => {
  * Get display string for week range
  * @param {string} startDate - YYYY-MM-DD
  * @param {string} endDate - YYYY-MM-DD
- * @returns {string} "Dec 21 - Dec 27, 2025"
+ * @returns {string} "Dec 21 - Dec 27, 2026"
  */
 export const getWeekDisplayString = (startDate, endDate) => {
   const start = new Date(startDate)

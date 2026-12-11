@@ -23,7 +23,7 @@ export default function Header() {
     if (!user.id) return
     try {
       const response = await notificationService.getUnreadCount(user.id)
-      setUnreadCount(response.data?.count || 0)
+      setUnreadCount(response.data?.unread_count || 0)
     } catch (error) {
       console.error('Failed to load unread count:', error)
     }
@@ -126,6 +126,7 @@ export default function Header() {
                   userId={user.id}
                   isOpen={isNotificationOpen}
                   onClose={() => setIsNotificationOpen(false)}
+                  onUnreadCountChange={setUnreadCount}
                 />
               </div>
             )}

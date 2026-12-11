@@ -102,9 +102,7 @@ func (r *paymentRepository) UpdatePaymentFields(ctx context.Context, db bun.IDB,
 		Where("id = ?", id)
 
 	for key, value := range fields {
-		if key != "updated_at" {
-			query = query.Set("? = ?", bun.Ident(key), value)
-		}
+		query = query.Set("? = ?", bun.Ident(key), value)
 	}
 
 	_, err := query.Exec(ctx)

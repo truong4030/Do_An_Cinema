@@ -33,11 +33,11 @@ const sqlInjectionPatterns = [
     /(union\s+select|select\s+.*\s+from|insert\s+into|delete\s+from|update\s+.*\s+set)/gi,
     /(drop\s+table|drop\s+database|truncate\s+table)/gi,
     /(exec\s*\(|execute\s*\(|sp_executesql)/gi,
-    /(;|\s+or\s+1\s*=\s*1|'\s*or\s*'1'\s*=\s*'1)/gi,
+    /(\s+or\s+1\s*=\s*1|'\s*or\s*'1'\s*=\s*'1)/gi,
 ]
 
 const commandInjectionPatterns = [
-    /(&&|\|\||;|\||`)/gi,
+    /(&&|\|\||\||`)/gi,
     /(rm\s+-rf|del\s+\/|format\s+c:)/gi,
     /(wget\s+|curl\s+|nc\s+|netcat\s+)/gi,
     /(\$\(|\$\{|`.*`)/gi,

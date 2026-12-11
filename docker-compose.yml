@@ -240,7 +240,6 @@ services:
       - REDIS_PUBSUB_URL=redis://redis:6379/1
       - REDIS_PUBSUB_URL_READONLY=redis://redis:6379/1
       - REDIS_PUBSUB_READONLY_URL=redis://redis:6379/1
-      - GEMINI_API_KEY=key_gemini_cua_ban
     restart: unless-stopped
     depends_on:
       migrate:

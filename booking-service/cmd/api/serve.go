@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"booking-service/internal/container"
 	grpcServer "booking-service/internal/grpc_server"
 	"booking-service/internal/handlers"
+	"booking-service/internal/services"
 	"booking-service/internal/utils/env"
 	"booking-service/proto/pb"
 
@@ -54,6 +56,12 @@ func serve(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize HTTP handlers: %w", err)
 	}
+
+	bookingService, err := do.Invoke[*services.BookingService](i)
+	if err != nil {
+		return fmt.Errorf("failed to start booking expiry service: %w", err)
+	}
+	go bookingService.RunPendingBookingExpiry(context.Background())
 
 	server := &http.Server{
 		Addr:    c.String("addr"),

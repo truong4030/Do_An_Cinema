@@ -42,6 +42,20 @@ class NotificationService {
     return response.data
   }
 
+  async markNotificationsAsRead(userId, notificationIds) {
+    const token = localStorage.getItem('token')
+    const response = await axios.post(
+      `${API_URL}/notifications/${userId}/mark-read`,
+      { notification_ids: notificationIds },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    )
+    return response.data
+  }
+
   async deleteNotification(userId, notificationId) {
     const token = localStorage.getItem('token')
     const response = await axios.delete(`${API_URL}/notifications/${userId}/${notificationId}`, {

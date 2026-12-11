@@ -11,8 +11,8 @@ type NewsSummary struct {
 	bun.BaseModel `bun:"table:news_summaries,alias:ns"`
 
 	Id          string     `bun:"id,pk" json:"id"`
-	Title       string     `bun:"title,notnull" json:"title"`                   // Generated topic title
-	Summary     string     `bun:"summary,type:text,notnull" json:"summary"`     // Gemini-generated summary
+	Title       string     `bun:"title,notnull" json:"title"`
+	Summary     string     `bun:"summary,type:text,notnull" json:"summary"`     // RSS-derived summary
 	ArticleIds  []string   `bun:"article_ids,array,notnull" json:"article_ids"` // IDs of grouped articles
 	SourceCount int        `bun:"source_count,notnull" json:"source_count"`     // Number of sources
 	Category    string     `bun:"category" json:"category"`                     // domestic/international

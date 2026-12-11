@@ -3,6 +3,7 @@ package business
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"payment-service/internal/module/payment/entity"
@@ -97,6 +98,10 @@ func (b *paymentBiz) GetPaymentByBookingId(ctx context.Context, bookingId string
 }
 
 func (b *paymentBiz) ProcessSePayWebhook(ctx context.Context, webhook *entity.SePayWebhook) error {
+	if strings.EqualFold(webhook.TransferType, "out") {
+		return fmt.Errorf("ignored outgoing transfer")
+	}
+
 	uuidNoHyphens := b.extractUUIDNoHyphens(webhook.Content, webhook.Description)
 	if uuidNoHyphens == "" {
 		return fmt.Errorf("failed to extract booking UUID from webhook content: %s", webhook.Content)
@@ -115,11 +120,52 @@ func (b *paymentBiz) ProcessSePayWebhook(ctx context.Context, webhook *entity.Se
 	}
 
 	if payment.Status == entity.PaymentStatusCompleted {
-		return fmt.Errorf("payment already completed with different transaction")
+		return nil
+	}
+	if payment.Status != entity.PaymentStatusPending {
+		return fmt.Errorf("cannot process webhook for payment with status %s", payment.Status)
 	}
 
-	if webhook.TransferAmount != payment.Amount {
+	if absFloat(webhook.TransferAmount-payment.Amount) > 0.01 {
 		return fmt.Errorf("amount mismatch: expected %.2f, got %.2f", payment.Amount, webhook.TransferAmount)
+	}
+
+	tx, err := b.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin payment confirmation: %w", err)
+	}
+	defer tx.Rollback()
+
+	var bookingState struct {
+		Status string `bun:"status"`
+	}
+	err = tx.NewSelect().
+		TableExpr("bookings").
+		Column("status").
+		Where("id = ?", payment.BookingId).
+		For("UPDATE").
+		Scan(ctx, &bookingState)
+	if err != nil {
+		return fmt.Errorf("failed to lock booking: %w", err)
+	}
+	if bookingState.Status != "PENDING" {
+		return fmt.Errorf("cannot process payment for booking with status %s", bookingState.Status)
+	}
+
+	lockedPayment := new(entity.Payment)
+	err = tx.NewSelect().
+		Model(lockedPayment).
+		Where("id = ?", payment.Id).
+		For("UPDATE").
+		Scan(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to lock payment: %w", err)
+	}
+	if lockedPayment.Status == entity.PaymentStatusCompleted {
+		return tx.Commit()
+	}
+	if lockedPayment.Status != entity.PaymentStatusPending {
+		return fmt.Errorf("cannot process webhook for payment with status %s", lockedPayment.Status)
 	}
 
 	payload, err := webhook.ToPayload()
@@ -128,9 +174,9 @@ func (b *paymentBiz) ProcessSePayWebhook(ctx context.Context, webhook *entity.Se
 	}
 
 	eventData := map[string]interface{}{
-		"payment_id":     payment.Id,
-		"booking_id":     payment.BookingId,
-		"amount":         payment.Amount,
+		"payment_id":     lockedPayment.Id,
+		"booking_id":     lockedPayment.BookingId,
+		"amount":         lockedPayment.Amount,
 		"status":         entity.PaymentStatusCompleted,
 		"payment_method": entity.PaymentMethodBankTransfer,
 		"transaction_id": transactionId,
@@ -145,8 +191,11 @@ func (b *paymentBiz) ProcessSePayWebhook(ctx context.Context, webhook *entity.Se
 		"updated_at":     time.Now(),
 	}
 
-	if err = b.repo.UpdatePaymentFields(ctx, b.db, payment.Id, fields); err != nil {
+	if err = b.repo.UpdatePaymentFields(ctx, tx, lockedPayment.Id, fields); err != nil {
 		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit payment confirmation: %w", err)
 	}
 
 	return b.outboxClient.CreateOutboxEvent(ctx, string(entity.EventTypePaymentCompleted), eventData)
@@ -234,16 +283,18 @@ func (b *paymentBiz) extractUUIDNoHyphens(content, description string) string {
 
 // extractUUIDFromText extracts 32-char UUID without hyphens from a single text field
 func extractUUIDFromText(text string) string {
-	// Strip "QH" prefix if exists
-	if len(text) >= 34 && text[:2] == "QH" {
-		candidate := text[2:34]
-		if isValidUUIDNoHyphens(candidate) {
-			return candidate
+	text = strings.ToUpper(text)
+
+	for i := 0; i+34 <= len(text); i++ {
+		if text[i:i+2] == "QH" {
+			candidate := text[i+2 : i+34]
+			if isValidUUIDNoHyphens(candidate) {
+				return candidate
+			}
 		}
 	}
 
-	// Find 32-character hexadecimal sequence anywhere in text
-	for i := 0; i <= len(text)-32; i++ {
+	for i := 0; i+32 <= len(text); i++ {
 		candidate := text[i : i+32]
 		if isValidUUIDNoHyphens(candidate) {
 			return candidate
@@ -266,4 +317,11 @@ func isValidUUIDNoHyphens(s string) bool {
 	}
 
 	return true
+}
+
+func absFloat(value float64) float64 {
+	if value < 0 {
+		return -value
+	}
+	return value
 }

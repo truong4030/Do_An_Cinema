@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { FaArrowLeft, FaArrowRight, FaCheck, FaFilm, FaCouch, FaCheckCircle } from 'react-icons/fa'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { FaArrowLeft, FaArrowRight, FaCheck, FaFilm, FaCouch, FaCheckCircle, FaTicketAlt } from 'react-icons/fa'
 import AdminLayout from '../../components/admin/AdminLayout'
 import SeatGrid from '../../components/SeatGrid'
 import { movieService } from '../../services/movieService'
@@ -12,6 +12,7 @@ import { useLockedSeats } from '../../hooks/useLockedSeats'
 
 const BoxOfficePage = () => {
   const navigate = useNavigate()
+  const location = useLocation()
   const [step, setStep] = useState(1)
   const [movies, setMovies] = useState([])
   const [showtimes, setShowtimes] = useState([])
@@ -23,6 +24,18 @@ const BoxOfficePage = () => {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [bookingResult, setBookingResult] = useState(null)
+
+  useEffect(() => {
+    const completedBooking = location.state?.completedBooking
+    if (!completedBooking) return
+
+    setSelectedShowtime(completedBooking.showtime)
+    setRoom(completedBooking.room)
+    setSelectedSeats(completedBooking.seats)
+    setBookingResult(completedBooking.booking)
+    setSuccess(true)
+    setStep(3)
+  }, [location.state])
 
   const { lockedSeats, bookedSeats } = useLockedSeats(
     selectedShowtime?.id,
@@ -180,7 +193,16 @@ const BoxOfficePage = () => {
       const response = await boxOfficeService.createBoxOfficeBooking(bookingData)
 
       if (response.code === 200) {
-        navigate(`/admin/box-office/payment/${response.data.id}`)
+        navigate(`/admin/box-office/payment/${response.data.id}`, {
+          state: {
+            boxOfficeSale: {
+              booking: response.data,
+              showtime: selectedShowtime,
+              room,
+              seats: selectedSeats,
+            },
+          },
+        })
       } else {
         setError('Bán vé không thành công.')
       }
@@ -212,6 +234,9 @@ const BoxOfficePage = () => {
     setError('')
     setSuccess(false)
     setBookingResult(null)
+    if (location.state?.completedBooking) {
+      navigate('/admin/box-office', { replace: true, state: null })
+    }
   }
 
 
@@ -270,13 +295,26 @@ const BoxOfficePage = () => {
               </div>
             )}
 
-            <button
-              onClick={handleNewBooking}
-              className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-10 py-4 rounded-xl hover:from-blue-700 hover:to-blue-800 transition-all shadow-lg hover:shadow-xl transform hover:scale-105 inline-flex items-center gap-3 text-lg font-semibold"
-            >
-              <FaCheck />
-              Bán vé mới
-            </button>
+            <div className="flex flex-wrap justify-center gap-4">
+              {bookingResult?.id && (
+                <button
+                  onClick={() =>
+                    navigate(`/admin/ticket-search?bookingId=${encodeURIComponent(bookingResult.id)}`)
+                  }
+                  className="bg-green-600 text-white px-10 py-4 rounded-xl hover:bg-green-700 transition-all shadow-lg hover:shadow-xl inline-flex items-center gap-3 text-lg font-semibold"
+                >
+                  <FaTicketAlt />
+                  Xuất / In vé
+                </button>
+              )}
+              <button
+                onClick={handleNewBooking}
+                className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-10 py-4 rounded-xl hover:from-blue-700 hover:to-blue-800 transition-all shadow-lg hover:shadow-xl transform hover:scale-105 inline-flex items-center gap-3 text-lg font-semibold"
+              >
+                <FaCheck />
+                Bán vé mới
+              </button>
+            </div>
           </div>
         </div>
       </AdminLayout>

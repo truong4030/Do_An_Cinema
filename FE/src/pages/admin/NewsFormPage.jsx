@@ -106,7 +106,7 @@ export default function NewsFormPage() {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">Chỉnh sửa tin tức</h1>
-              <p className="text-gray-600">Cập nhật tiêu đề và nội dung tin tức AI tổng hợp</p>
+              <p className="text-gray-600">Cập nhật tiêu đề và nội dung tin tức từ nguồn RSS</p>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { useState } from 'react'
 import { FaEnvelope, FaEye, FaEyeSlash, FaLock } from 'react-icons/fa'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import websocketService from '../../services/websocketService'
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1'
@@ -12,13 +12,26 @@ export default function LoginPage({ onLogin }) {
   const [error, setError] = useState('')
   const [remember, setRemember] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [challengeId, setChallengeId] = useState('')
+  const [otp, setOtp] = useState('')
+  const [challengeMessage, setChallengeMessage] = useState('')
   const navigate = useNavigate()
+  const location = useLocation()
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
     try {
-      const res = await axios.post(`${API_URL}/auth/login`, { email, password })
+      const res = challengeId
+        ? await axios.post(`${API_URL}/auth/login/verify-otp`, { challengeId, otp })
+        : await axios.post(`${API_URL}/auth/login`, { email, password })
+
+      if (res.data?.requiresTwoFactor) {
+        setChallengeId(res.data.challengeId)
+        setChallengeMessage(res.data.message || 'Mã xác minh đã được gửi đến email của bạn.')
+        return
+      }
+
       if (res.data?.user?.role && res.data.user.role !== 'customer') {
         setError('Tài khoản không thuộc khách hàng. Vui lòng đăng nhập tại trang quản trị.')
         return
@@ -30,11 +43,32 @@ export default function LoginPage({ onLogin }) {
         websocketService.connect(res.data.user.id.toString())
       }
 
-      if (onLogin) onLogin()
-      navigate('/')
+      if (onLogin) onLogin(res.data.token)
+
+      const pendingCheckout = sessionStorage.getItem('pendingBookingCheckout')
+      if (pendingCheckout) {
+        try {
+          const checkout = JSON.parse(pendingCheckout)
+          if (typeof checkout.showtimeId === 'string' && Array.isArray(checkout.seatIds)) {
+            navigate(`/showtimes/${encodeURIComponent(checkout.showtimeId)}/booking`, {
+              replace: true,
+              state: { resumeCheckout: true },
+            })
+            return
+          }
+        } catch (restoreError) {
+          console.error('Invalid saved booking checkout:', restoreError)
+          sessionStorage.removeItem('pendingBookingCheckout')
+        }
+      }
+
+      const returnTo = location.state?.from
+      navigate(typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : '/', {
+        replace: true,
+      })
     } catch (err) {
       const errorData = err.response?.data
-      if (errorData?.requireVerification) {
+      if (!challengeId && errorData?.requireVerification) {
         navigate(`/verify?email=${encodeURIComponent(errorData.email)}`)
         return
       }
@@ -50,12 +84,16 @@ export default function LoginPage({ onLogin }) {
             <div className="w-20 h-20 mx-auto mb-4 bg-gradient-to-r from-red-600 to-red-800 rounded-full flex items-center justify-center shadow-lg">
               <span className="text-white font-bold text-2xl">HQ</span>
             </div>
-            <h1 className="text-2xl font-bold text-white mb-2">Đăng Nhập</h1>
-            <p className="text-gray-400 text-sm">Trải nghiệm điện ảnh đỉnh cao</p>
+            <h1 className="text-2xl font-bold text-white mb-2">
+              {challengeId ? 'Xác minh đăng nhập' : 'Đăng Nhập'}
+            </h1>
+            <p className="text-gray-400 text-sm">
+              {challengeId ? challengeMessage : 'Trải nghiệm điện ảnh đỉnh cao'}
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div>
+            {!challengeId && <div>
               <label className="block text-gray-300 text-sm font-medium mb-2">Email</label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -70,9 +108,9 @@ export default function LoginPage({ onLogin }) {
                   placeholder="Nhập email của bạn"
                 />
               </div>
-            </div>
+            </div>}
 
-            <div>
+            {!challengeId && <div>
               <label className="block text-gray-300 text-sm font-medium mb-2">Mật khẩu</label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -98,9 +136,27 @@ export default function LoginPage({ onLogin }) {
                   )}
                 </button>
               </div>
-            </div>
+            </div>}
 
-            <div className="flex items-center justify-between">
+            {challengeId && (
+              <div>
+                <label className="block text-gray-300 text-sm font-medium mb-2">Mã OTP</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  value={otp}
+                  onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required
+                  className="w-full rounded-lg border border-gray-600/50 bg-gray-800/50 px-3 py-3 text-center text-xl tracking-[0.4em] text-white focus:outline-none focus:ring-2 focus:ring-red-500"
+                  placeholder="000000"
+                />
+              </div>
+            )}
+
+            {!challengeId && <div className="flex items-center justify-between">
               <label className="flex items-center">
                 <input
                   type="checkbox"
@@ -116,7 +172,7 @@ export default function LoginPage({ onLogin }) {
               >
                 Quên mật khẩu?
               </button>
-            </div>
+            </div>}
 
             {error && (
               <div className="bg-red-900/50 border border-red-500/50 text-red-300 px-4 py-3 rounded-lg text-sm">
@@ -128,11 +184,26 @@ export default function LoginPage({ onLogin }) {
               type="submit"
               className="w-full bg-gradient-to-r from-red-600 to-red-800 hover:from-red-700 hover:to-red-900 text-white font-semibold py-3 px-4 rounded-lg transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-red-600/25"
             >
-              ĐĂNG NHẬP
+              {challengeId ? 'XÁC MINH & ĐĂNG NHẬP' : 'ĐĂNG NHẬP'}
             </button>
+
+            {challengeId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChallengeId('')
+                  setOtp('')
+                  setChallengeMessage('')
+                  setError('')
+                }}
+                className="w-full text-sm text-gray-400 hover:text-white"
+              >
+                Quay lại đăng nhập
+              </button>
+            )}
           </form>
 
-          <div className="mt-8 text-center">
+          {!challengeId && <div className="mt-8 text-center">
             <p className="text-gray-400 text-sm">
               Chưa có tài khoản?{' '}
               <Link
@@ -142,7 +213,7 @@ export default function LoginPage({ onLogin }) {
                 Đăng ký ngay
               </Link>
             </p>
-          </div>
+          </div>}
         </div>
       </div>
     </div>

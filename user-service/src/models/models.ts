@@ -35,6 +35,7 @@ export interface UserAttributes {
   dob?: Date | null;
   role_id?: string | null;
   address?: string | null;
+  two_factor_enabled: boolean;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -130,6 +131,7 @@ export function initModels(sequelize: Sequelize): Models {
       dob: { type: DataTypes.DATE },
       role_id: { type: DataTypes.STRING },
       address: { type: DataTypes.STRING },
+      two_factor_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       created_at: { type: DataTypes.DATE },
       updated_at: { type: DataTypes.DATE }
     },

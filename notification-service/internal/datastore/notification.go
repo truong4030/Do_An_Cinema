@@ -59,6 +59,24 @@ func GetNotificationsByUserIdAndStatus(ctx context.Context, db *bun.DB, userId s
 	return notis, nil
 }
 
+func GetNotificationsByUserIdAndStatuses(ctx context.Context, db *bun.DB, userId string, statuses []models.NotificationStatus, limit, offset int) ([]*models.Notification, error) {
+	notis := make([]*models.Notification, 0)
+
+	err := db.NewSelect().
+		Model(&notis).
+		Where("user_id = ?", userId).
+		Where("status IN (?)", bun.In(statuses)).
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get notifications by user id and statuses: %w", err)
+	}
+
+	return notis, nil
+}
+
 // GetTotalNotificationsByUserId returns total count of notifications for a user
 func GetTotalNotificationsByUserId(ctx context.Context, db *bun.DB, userId string) (int, error) {
 	count, err := db.NewSelect().
@@ -82,6 +100,19 @@ func GetTotalNotificationsByUserIdAndStatus(ctx context.Context, db *bun.DB, use
 		Count(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get total notifications count by status: %w", err)
+	}
+
+	return count, nil
+}
+
+func GetTotalNotificationsByUserIdAndStatuses(ctx context.Context, db *bun.DB, userId string, statuses []models.NotificationStatus) (int, error) {
+	count, err := db.NewSelect().
+		Model((*models.Notification)(nil)).
+		Where("user_id = ?", userId).
+		Where("status IN (?)", bun.In(statuses)).
+		Count(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get total notifications count by statuses: %w", err)
 	}
 
 	return count, nil

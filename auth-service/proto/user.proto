@@ -11,6 +11,8 @@ service UserService {
   rpc GetPermissionsByRoleId(GetPermissionsByRoleIdRequest) returns (GetPermissionsByRoleIdResponse);
   rpc GetRoleByName(GetRoleByNameRequest) returns (GetRoleByNameResponse);
   rpc GetUserWithRoleByEmail(GetUserWithRoleByEmailRequest) returns (GetUserWithRoleByEmailResponse);
+  rpc UpdatePassword(UpdatePasswordRequest) returns (UpdatePasswordResponse);
+  rpc SetTwoFactorEnabled(SetTwoFactorEnabledRequest) returns (SetTwoFactorEnabledResponse);
 }
 
 message EnsurePendingRequest {
@@ -35,7 +37,22 @@ message User {
   string status = 4;
   string role_id = 5;
   string password = 6; // hashed
+  bool two_factor_enabled = 7;
 }
+
+message UpdatePasswordRequest {
+  string id = 1;
+  string password = 2;
+}
+
+message UpdatePasswordResponse { bool success = 1; }
+
+message SetTwoFactorEnabledRequest {
+  string id = 1;
+  bool enabled = 2;
+}
+
+message SetTwoFactorEnabledResponse { bool success = 1; }
 
 message GetUserByEmailResponse {
   bool found = 1;

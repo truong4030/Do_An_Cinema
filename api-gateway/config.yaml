@@ -2,7 +2,7 @@ server:
   port: "8000"
   host: "0.0.0.0"
   read_timeout: 30
-  write_timeout: 30
+  write_timeout: 160
   idle_timeout: 120
 
 services:
@@ -58,8 +58,8 @@ services:
   chatbot:
     url: "http://localhost:8089"
     health_check_path: "/health"
-    timeout: 30
-    retries: 3
+    timeout: 150
+    retries: 0
     load_balancer: []
 
 redis:
@@ -73,6 +73,7 @@ auth:
   public_paths:
     # Auth service endpoints
     - "/api/v1/auth/login"
+    - "/api/v1/auth/login/verify-otp"
     - "/api/v1/auth/register"
     
     # Movie service - public read endpoints

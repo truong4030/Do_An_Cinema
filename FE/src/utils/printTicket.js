@@ -2,6 +2,9 @@ import { formatCurrency } from './formatters'
 
 export const printTicket = (ticket) => {
   const printWindow = window.open('', '', 'width=600,height=800')
+  if (!printWindow) {
+    throw new Error('Trình duyệt đã chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.')
+  }
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -32,7 +35,7 @@ export const printTicket = (ticket) => {
           }
 
           .header {
-            text-center;
+            text-align: center;
             margin-bottom: 30px;
             border-bottom: 2px solid #e5e7eb;
             padding-bottom: 20px;
@@ -151,10 +154,11 @@ export const printTicket = (ticket) => {
 
         <script>
           window.onload = function() {
-            window.print();
             window.onafterprint = function() {
               window.close();
             }
+            window.focus();
+            window.print();
           }
         </script>
       </body>

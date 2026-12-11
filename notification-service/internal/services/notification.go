@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"notification-service/internal/datastore"
 	"notification-service/internal/models"
@@ -66,16 +67,36 @@ func (s *NotificationService) GetUserNotifications(ctx context.Context, userId s
 	var total int
 	var err error
 
-	if status != "" && s.isValidStatus(status) {
-		notificationStatus := models.NotificationStatus(status)
-		notifications, err = datastore.GetNotificationsByUserIdAndStatus(ctx, s.roDb, userId, notificationStatus, limit, offset)
+	statuses := make([]models.NotificationStatus, 0)
+	validStatuses := status != ""
+	for _, value := range strings.Split(strings.ToUpper(status), ",") {
+		value = strings.TrimSpace(value)
+		if !s.isValidStatus(value) {
+			validStatuses = false
+			break
+		}
+		statuses = append(statuses, models.NotificationStatus(value))
+	}
+
+	if validStatuses && len(statuses) == 1 {
+		notifications, err = datastore.GetNotificationsByUserIdAndStatus(ctx, s.roDb, userId, statuses[0], limit, offset)
 		if err != nil {
 			return nil, 0, fmt.Errorf("failed to get notifications by status: %w", err)
 		}
 
-		total, err = datastore.GetTotalNotificationsByUserIdAndStatus(ctx, s.roDb, userId, notificationStatus)
+		total, err = datastore.GetTotalNotificationsByUserIdAndStatus(ctx, s.roDb, userId, statuses[0])
 		if err != nil {
 			return nil, 0, fmt.Errorf("failed to get total count by status: %w", err)
+		}
+	} else if validStatuses {
+		notifications, err = datastore.GetNotificationsByUserIdAndStatuses(ctx, s.roDb, userId, statuses, limit, offset)
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to get notifications by statuses: %w", err)
+		}
+
+		total, err = datastore.GetTotalNotificationsByUserIdAndStatuses(ctx, s.roDb, userId, statuses)
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to get total count by statuses: %w", err)
 		}
 	} else {
 		notifications, err = datastore.GetNotificationsByUserId(ctx, s.roDb, userId, limit, offset)
@@ -179,7 +200,10 @@ func (s *NotificationService) GetUnreadCount(ctx context.Context, userId string)
 		return 0, ErrInvalidNotificationData
 	}
 
-	count, err := datastore.GetTotalNotificationsByUserIdAndStatus(ctx, s.roDb, userId, models.NotificationStatusPending)
+	count, err := datastore.GetTotalNotificationsByUserIdAndStatuses(ctx, s.roDb, userId, []models.NotificationStatus{
+		models.NotificationStatusPending,
+		models.NotificationStatusSent,
+	})
 	if err != nil {
 		return 0, err
 	}

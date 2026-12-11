@@ -101,7 +101,8 @@ func (h *handler) SePayWebhook(c *gin.Context) {
 	err := h.paymentBiz.ProcessSePayWebhook(c.Request.Context(), webhook)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to process webhook",
+			"error":   "Failed to process webhook",
+			"details": err.Error(),
 		})
 		return
 	}
@@ -162,8 +163,8 @@ func (h *handler) ConfirmPayment(c *gin.Context) {
 
 	paymentMethod := entity.PaymentMethod(req.PaymentMethod)
 	if paymentMethod != entity.PaymentMethodCash &&
-	   paymentMethod != entity.PaymentMethodBankTransfer &&
-	   paymentMethod != entity.PaymentMethodCryptoCurrency {
+		paymentMethod != entity.PaymentMethodBankTransfer &&
+		paymentMethod != entity.PaymentMethodCryptoCurrency {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
 			"message": "Invalid payment method",

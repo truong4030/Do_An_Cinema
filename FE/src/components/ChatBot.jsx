@@ -56,6 +56,14 @@ const ChatBot = () => {
         if (response.data.conversation_id && !conversationId) {
           setConversationId(response.data.conversation_id)
         }
+      } else {
+        const errorMessage = {
+          id: Date.now() + 1,
+          text: response.message || 'Xin lỗi, hiện không thể xử lý tin nhắn. Vui lòng thử lại sau.',
+          isBot: true,
+          timestamp: new Date(),
+        }
+        setMessages((prev) => [...prev, errorMessage])
       }
 
       setIsLoading(false)

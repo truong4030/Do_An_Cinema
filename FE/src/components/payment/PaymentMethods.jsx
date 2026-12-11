@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { FaCopy, FaWallet, FaCheck, FaMoneyBillWave } from 'react-icons/fa'
 import { ethers } from 'ethers'
 import Toast from '../Toast'
+import apiClient from '../../services/apiClient'
 
 const getBankTransferCode = (bookingId) => {
   return bookingId.replace(/-/g, '').toUpperCase()
@@ -24,6 +25,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   const [cryptoAmount, setCryptoAmount] = useState(0)
   const [isPaying, setIsPaying] = useState(false)
   const [paymentSuccess, setPaymentSuccess] = useState(false)
+  const [paymentExpired, setPaymentExpired] = useState(false)
   const [ethUsdPrice, setEthUsdPrice] = useState(0)
   const [vndUsdRate, setVndUsdRate] = useState(0)
   const [loadingPrice, setLoadingPrice] = useState(true)
@@ -58,6 +60,38 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
     fetchCryptoPrices().then()
     checkWalletConnection().then()
   }, [])
+
+  useEffect(() => {
+    if (!booking || paymentMethod !== 'vnd' || paymentSuccess || paymentExpired) return
+
+    let cancelled = false
+
+    const checkPaymentStatus = async () => {
+      try {
+        const response = await apiClient.get(`/payments/booking/${booking.id}`)
+        if (!cancelled && response.data?.data?.status === 'COMPLETED') {
+          setPaymentSuccess(true)
+          showToast('Thanh toán thành công!', 'success')
+          setTimeout(() => {
+            onPaymentSuccess()
+          }, 1500)
+        } else if (!cancelled && response.data?.data?.status === 'FAILED') {
+          setPaymentExpired(true)
+          showToast('Đã hết hạn thanh toán. Vui lòng đặt vé lại.', 'warning')
+        }
+      } catch (err) {
+        // Payment may not be created yet; the next poll will retry.
+      }
+    }
+
+    checkPaymentStatus()
+    const intervalId = setInterval(checkPaymentStatus, 3000)
+
+    return () => {
+      cancelled = true
+      clearInterval(intervalId)
+    }
+  }, [booking, paymentMethod, paymentSuccess, paymentExpired, onPaymentSuccess])
 
   useEffect(() => {
     if (booking && ethUsdPrice && vndUsdRate) {
@@ -382,6 +416,17 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
         )}
 
         {paymentMethod === 'vnd' && (
+          paymentExpired ? (
+            <div className="rounded-lg border border-red-600 bg-red-900/30 p-6 text-center" role="alert">
+              <p className="text-lg font-semibold text-red-300">Đã hết thời gian thanh toán</p>
+              <p className="mt-2 text-sm text-gray-300">
+                Booking đã bị hủy và ghế được giải phóng. Vui lòng tạo booking mới để tiếp tục.
+              </p>
+              <p className="mt-2 text-sm text-yellow-300">
+                Nếu bạn đã chuyển khoản, vui lòng liên hệ nhân viên để được hỗ trợ đối soát.
+              </p>
+            </div>
+          ) : (
           <>
             <div className="text-center mb-8">
               <h2 className={`text-2xl font-bold ${textPrimary} mb-2`}>Quét mã QR để thanh toán</h2>
@@ -477,6 +522,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
               </div>
             )}
           </>
+          )
         )}
 
         {paymentMethod === 'crypto' && (

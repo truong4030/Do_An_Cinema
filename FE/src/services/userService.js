@@ -33,9 +33,11 @@ export const userService = {
     }
   },
 
-  updateUser: async (id, userData) => {
+  updateUser: async (id, userData, { useAdminToken = false } = {}) => {
     try {
-      const token = localStorage.getItem('token') || localStorage.getItem('adminToken')
+      const token = useAdminToken
+        ? localStorage.getItem('adminToken')
+        : localStorage.getItem('token') || localStorage.getItem('adminToken')
       const response = await userApi.put(`/users/${id}`, userData, {
         headers: {
           Authorization: `Bearer ${token}`,

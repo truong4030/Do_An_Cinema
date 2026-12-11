@@ -42,6 +42,9 @@ class DatabaseManager implements IDatabaseManager {
   public async syncDatabase(): Promise<void> {
     try {
       await this.sequelize.sync();
+      await this.sequelize.query(
+        'ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE'
+      );
       console.log('Database synchronized successfully');
     } catch (error) {
       console.error('Error synchronizing database:', error);

@@ -1,6 +1,7 @@
 import express, { Router, Request, Response, NextFunction } from 'express';
 import AuthController from '../controllers/authController.js';
-import { authenticateToken, requireStaffManager } from '../middleware/permissionMiddleware.js';
+import SecurityController from '../controllers/securityController.js';
+import { authenticateToken, requireCustomer, requireStaffManager } from '../middleware/permissionMiddleware.js';
 import { IController } from '../types/index.js';
 
 class AuthRoutes {
@@ -14,9 +15,14 @@ class AuthRoutes {
   private initializeRoutes(): void {
     this.router.post('/register', this.handleAsync(AuthController.register));
     this.router.post('/login', this.handleAsync(AuthController.login));
+    this.router.post('/login/verify-otp', this.handleAsync(SecurityController.verifyLoginOtp));
     this.router.post('/admin/login', this.handleAsync(AuthController.loginAdmin));
     this.router.post('/verify-otp', this.handleAsync(AuthController.verifyOtp));
     this.router.post('/resend-otp', this.handleAsync(AuthController.resendOtp));
+    this.router.post('/security/change-password', authenticateToken, requireCustomer, this.handleAsync(SecurityController.changePassword));
+    this.router.get('/security/two-factor', authenticateToken, requireCustomer, this.handleAsync(SecurityController.getTwoFactorStatus));
+    this.router.post('/security/two-factor/request', authenticateToken, requireCustomer, this.handleAsync(SecurityController.requestTwoFactorChange));
+    this.router.post('/security/two-factor/verify', authenticateToken, requireCustomer, this.handleAsync(SecurityController.verifyTwoFactorChange));
     this.router.post('/staff', authenticateToken, requireStaffManager, this.handleAsync(AuthController.registerInternalUser));
   }
 

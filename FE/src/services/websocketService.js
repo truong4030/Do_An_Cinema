@@ -146,13 +146,15 @@ class WebSocketService {
     }
   }
 
-  disconnect() {
+  disconnect({ preserveListeners = false } = {}) {
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout)
       this.reconnectTimeout = null
     }
 
-    this.notificationCallbacks = []
+    if (!preserveListeners) {
+      this.notificationCallbacks = []
+    }
     this.messageHandlers.clear()
 
     if (this.ws) {

@@ -1,7 +1,7 @@
+import crypto from 'crypto'
 import { Request, Response } from 'express'
 import { ChatService } from '../services/index.js'
-import { logger } from '../utils/index.js'
-import crypto from 'crypto'
+import { isServiceUnavailable, logger } from '../utils/index.js'
 
 interface ConversationMessage {
     message: string
@@ -42,9 +42,12 @@ export class ChatHandler {
             })
         } catch (error) {
             logger.error('Error sending message', { error })
-            res.status(500).json({
+            const serviceUnavailable = isServiceUnavailable(error)
+            res.status(serviceUnavailable ? 503 : 500).json({
                 success: false,
-                message: `Có lỗi xảy ra: ${error instanceof Error ? error.message : 'Unknown error'}`,
+                message: serviceUnavailable
+                    ? 'Trợ lý hiện đang bận. Vui lòng thử lại sau ít phút.'
+                    : 'Có lỗi xảy ra khi xử lý tin nhắn. Vui lòng thử lại sau.',
             })
         }
     }

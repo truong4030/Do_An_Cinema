@@ -248,6 +248,44 @@ export async function startGrpcServer(): Promise<void> {
       } catch (e: any) {
         callback({ code: grpc.status.INTERNAL, message: e.message } as any);
       }
+    },
+    updatePassword: async (
+      call: grpc.ServerUnaryCall<any, any>,
+      callback: grpc.sendUnaryData<any>
+    ) => {
+      try {
+        const { id, password } = call.request;
+        if (!id || !password) {
+          return callback({ code: grpc.status.INVALID_ARGUMENT, message: 'id and password are required' } as any);
+        }
+        const user = await models.User.findByPk(id);
+        if (!user) {
+          return callback({ code: grpc.status.NOT_FOUND, message: 'user not found' } as any);
+        }
+        await user.update({ password });
+        callback(null, { success: true });
+      } catch (e: any) {
+        callback({ code: grpc.status.INTERNAL, message: e.message } as any);
+      }
+    },
+    setTwoFactorEnabled: async (
+      call: grpc.ServerUnaryCall<any, any>,
+      callback: grpc.sendUnaryData<any>
+    ) => {
+      try {
+        const { id, enabled } = call.request;
+        if (!id) {
+          return callback({ code: grpc.status.INVALID_ARGUMENT, message: 'id is required' } as any);
+        }
+        const user = await models.User.findByPk(id);
+        if (!user) {
+          return callback({ code: grpc.status.NOT_FOUND, message: 'user not found' } as any);
+        }
+        await user.update({ two_factor_enabled: enabled });
+        callback(null, { success: true });
+      } catch (e: any) {
+        callback({ code: grpc.status.INTERNAL, message: e.message } as any);
+      }
     }
   });
 

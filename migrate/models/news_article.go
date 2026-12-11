@@ -16,7 +16,7 @@ type NewsArticle struct {
 	SourceURL   string     `bun:"source_url,notnull" json:"source_url"`
 	Author      string     `bun:"author" json:"author"`
 	Content     string     `bun:"content,type:text" json:"content"`               // Full article content
-	Summary     string     `bun:"summary,type:text" json:"summary"`               // AI-generated summary
+	Summary     string     `bun:"summary,type:text" json:"summary"`               // ID of the associated news summary
 	ImageURL    string     `bun:"image_url" json:"image_url"`                     // Featured image
 	Category    string     `bun:"category" json:"category"`                       // e.g., "domestic", "international", "review", "box-office"
 	Tags        []string   `bun:"tags,array" json:"tags"`                         // Related topics/keywords

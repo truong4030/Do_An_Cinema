@@ -95,7 +95,7 @@ const StaffFormPage = () => {
           dob: formData.dob,
         }
 
-        await userService.updateUser(id, updateData)
+        await userService.updateUser(id, updateData, { useAdminToken: true })
       } else {
         const createData = {
           name: formData.name,

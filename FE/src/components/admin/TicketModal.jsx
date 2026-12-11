@@ -6,7 +6,11 @@ export default function TicketModal({ ticket, isOpen, onClose }) {
   if (!isOpen || !ticket) return null
 
   const handlePrint = () => {
-    printTicket(ticket)
+    try {
+      printTicket(ticket)
+    } catch (error) {
+      window.alert(error.message || 'Không thể mở cửa sổ in vé.')
+    }
   }
 
   return (

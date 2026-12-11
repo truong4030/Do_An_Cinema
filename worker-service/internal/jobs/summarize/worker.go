@@ -3,10 +3,10 @@ package summarize
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"worker-service/internal/models"
-	"worker-service/internal/pkg/gemini"
 
 	"github.com/google/uuid"
 	"github.com/samber/do"
@@ -16,12 +16,11 @@ import (
 
 type Worker struct {
 	db            *bun.DB
-	geminiClient  *gemini.Client
 	batchSize     int
 	checkInterval time.Duration
 }
 
-func NewWorker(ctn *do.Injector, geminiAPIKeys []string) (*Worker, error) {
+func NewWorker(ctn *do.Injector) (*Worker, error) {
 	db, err := do.Invoke[*bun.DB](ctn)
 	if err != nil {
 		return nil, err
@@ -29,14 +28,17 @@ func NewWorker(ctn *do.Injector, geminiAPIKeys []string) (*Worker, error) {
 
 	return &Worker{
 		db:            db,
-		geminiClient:  gemini.NewClient(geminiAPIKeys),
-		batchSize:     10,
+		batchSize:     500,
 		checkInterval: time.Hour,
 	}, nil
 }
 
 func (w *Worker) Start(ctx context.Context) error {
 	logrus.Info("Starting summarization worker...")
+
+	if err := w.processPendingArticles(ctx); err != nil {
+		logrus.Errorf("Initial processing failed: %v", err)
+	}
 
 	ticker := time.NewTicker(w.checkInterval)
 	defer ticker.Stop()
@@ -90,7 +92,6 @@ func (w *Worker) processPendingArticles(ctx context.Context) error {
 		if err != nil {
 			logrus.Errorf("Failed to create summary for article (ID: %s, category: %s, language: %s): %v",
 				article.Id, group.Category, group.Language, err)
-			_ = w.markArticlesProcessed(ctx, group.Articles, "")
 			continue
 		}
 
@@ -140,12 +141,7 @@ func (w *Worker) createSummaryForGroup(ctx context.Context, group *ArticleGroup)
 	article := group.Articles[0]
 	imageURL := article.ImageURL
 
-	logrus.Infof("Generating summary for article: '%s' (%s)", article.Title, group.Language)
-
-	summaryText, err := w.geminiClient.SummarizeArticles(ctx, article.Title, group.Language)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate summary: %w", err)
-	}
+	logrus.Infof("Creating RSS summary for article: '%s' (%s)", article.Title, group.Language)
 
 	tags := article.Tags
 	if tags == nil {
@@ -157,7 +153,7 @@ func (w *Worker) createSummaryForGroup(ctx context.Context, group *ArticleGroup)
 	summary := &models.NewsSummary{
 		Id:          uuid.New().String(),
 		Title:       article.Title,
-		Summary:     summaryText,
+		Summary:     rssSummary(article),
 		ArticleIds:  []string{article.Id},
 		SourceCount: 1,
 		Category:    group.Category,
@@ -170,7 +166,7 @@ func (w *Worker) createSummaryForGroup(ctx context.Context, group *ArticleGroup)
 		UpdatedAt:   &now,
 	}
 
-	_, err = w.db.NewInsert().
+	_, err := w.db.NewInsert().
 		Model(summary).
 		Exec(ctx)
 	if err != nil {
@@ -178,6 +174,26 @@ func (w *Worker) createSummaryForGroup(ctx context.Context, group *ArticleGroup)
 	}
 
 	return summary, nil
+}
+
+func rssSummary(article *models.NewsArticle) string {
+	content := strings.TrimSpace(article.Content)
+	if content == "" {
+		return strings.TrimSpace(article.Title)
+	}
+
+	const maxSummaryRunes = 600
+	runes := []rune(content)
+	if len(runes) <= maxSummaryRunes {
+		return content
+	}
+
+	truncated := strings.TrimSpace(string(runes[:maxSummaryRunes]))
+	if lastSpace := strings.LastIndex(truncated, " "); lastSpace > maxSummaryRunes/2 {
+		truncated = truncated[:lastSpace]
+	}
+
+	return truncated + "..."
 }
 
 func (w *Worker) markArticlesProcessed(ctx context.Context, articles []*models.NewsArticle, summaryId string) error {

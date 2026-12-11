@@ -175,7 +175,7 @@ export default function AdminLoginPage() {
 
         {/* Footer */}
         <div className="text-center">
-          <p className="text-gray-400 text-sm">© 2025 HQ Cinema. Hệ thống quản trị nội bộ.</p>
+          <p className="text-gray-400 text-sm">© 2026 HQ Cinema. Hệ thống quản trị nội bộ.</p>
         </div>
       </div>
     </div>
