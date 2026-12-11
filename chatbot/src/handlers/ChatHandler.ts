@@ -1,11 +1,13 @@
 import crypto from 'crypto'
 import { Request, Response } from 'express'
+import { adviseVoucher, isVoucherQuestion } from '../services/VoucherAdvisor.js'
 import { ChatService } from '../services/index.js'
 import { isServiceUnavailable, logger } from '../utils/index.js'
 
 interface ConversationMessage {
     message: string
     conversation_id?: string | null
+    booking_id?: string
 }
 
 export class ChatHandler {
@@ -17,9 +19,9 @@ export class ChatHandler {
 
     sendMessage = async (req: Request, res: Response): Promise<void> => {
         try {
-            const { message, conversation_id } = req.body as ConversationMessage
+            const { message, conversation_id, booking_id } = req.body as ConversationMessage
 
-            if (!message || !message.trim()) {
+            if (typeof message !== "string" || !message.trim()) {
                 res.status(400).json({
                     success: false,
                     message: 'Tin nhắn không được để trống',
@@ -29,7 +31,9 @@ export class ChatHandler {
 
             const conversationId = conversation_id || crypto.randomBytes(16).toString('hex')
 
-            const response = await this.chatService.processQuestion(message.trim())
+            const response = isVoucherQuestion(message)
+                ? { answer: await adviseVoucher(message.trim(), req.header("Authorization"), typeof booking_id === "string" ? booking_id : undefined), cached: false }
+                : await this.chatService.processQuestion(message.trim())
 
             res.status(200).json({
                 success: true,

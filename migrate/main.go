@@ -87,6 +87,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		datastore.CreateBookingTable,
 		datastore.CreateTicketTable,
 		datastore.CreatePaymentTable,
+		datastore.CreateVoucherTables,
 		datastore.CreateNotificationTable,
 		datastore.CreateStaffProfileTable,
 		datastore.CreateCustomerProfileTable,
@@ -120,6 +121,7 @@ func DropAllTables(ctx context.Context, db *bun.DB) error {
 		datastore.DropCustomerProfileTable,
 		datastore.DropStaffProfileTable,
 		datastore.DropNotificationTable,
+		datastore.DropVoucherTables,
 		datastore.DropPaymentTable,
 		datastore.DropTicketTable,
 		datastore.DropBookingTable,
@@ -156,7 +158,7 @@ func SeedAll(ctx context.Context, db *bun.DB) error {
 	}
 	if roleCount > 0 {
 		fmt.Println("Seed data already exists; skipping seed.")
-		return nil
+		return datastore.SeedVoucherPermission(ctx, db)
 	}
 
 	seedFuncs := []func(context.Context, *bun.DB) error{
@@ -182,7 +184,7 @@ func SeedAll(ctx context.Context, db *bun.DB) error {
 	}
 
 	fmt.Println("All data seeded successfully!")
-	return nil
+	return datastore.SeedVoucherPermission(ctx, db)
 }
 
 func FlushRedis(ctx context.Context) error {

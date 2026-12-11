@@ -62,7 +62,7 @@ export default function AdminLayout({ children }) {
 
   const hasPermission = (permissionCode) => {
     if (!permissionCode) return true
-    return userPermissions.includes(permissionCode)
+    return (permissionCode === "voucher_manage" && adminUser.role === "admin") || userPermissions.includes(permissionCode)
   }
 
   const isItemVisible = (item) => {
@@ -83,6 +83,7 @@ export default function AdminLayout({ children }) {
   }
 
   const navItems = [
+    {path:"/admin/vouchers", label:"Quản lý khuyến mãi", icon:FaMoneyBillWave, permission:"voucher_manage"},
     {
       path: '/admin/dashboard',
       label: 'Dashboard',

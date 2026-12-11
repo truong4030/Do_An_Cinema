@@ -8,7 +8,7 @@ const getBankTransferCode = (bookingId) => {
   return bookingId.replace(/-/g, '').toUpperCase()
 }
 
-const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManualConfirm = null, theme = 'dark' }) => {
+const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManualConfirm = null, theme = 'dark', holdExpired = false }) => {
   const [paymentMethod, setPaymentMethod] = useState(isBoxOffice ? 'cash' : 'vnd')
   const [qrCodeUrl, setQrCodeUrl] = useState('')
 
@@ -219,6 +219,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleCryptoPayment = async () => {
+    if (holdExpired || Number(booking?.discount_amount)>0) return
     if (!walletAddress) {
       showToast('Please connect your wallet first!', 'warning')
       return
@@ -262,6 +263,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
         }
       } catch (verifyErr) {
         console.error('Error verifying with backend:', verifyErr)
+        throw verifyErr
       }
 
       setPaymentSuccess(true)
@@ -376,6 +378,8 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           Chuyển khoản VND
         </button>
         <button
+          disabled={holdExpired || Number(booking?.discount_amount)>0}
+          title={Number(booking?.discount_amount)>0 ? "Đơn áp dụng voucher chỉ thanh toán VND" : ""}
           onClick={() => setPaymentMethod('crypto')}
           className={`flex-1 py-3 px-6 rounded-lg font-semibold transition-colors duration-300 flex items-center justify-center gap-2 ${
             paymentMethod === 'crypto'
@@ -416,7 +420,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
         )}
 
         {paymentMethod === 'vnd' && (
-          paymentExpired ? (
+          (paymentExpired || holdExpired) ? (
             <div className="rounded-lg border border-red-600 bg-red-900/30 p-6 text-center" role="alert">
               <p className="text-lg font-semibold text-red-300">Đã hết thời gian thanh toán</p>
               <p className="mt-2 text-sm text-gray-300">

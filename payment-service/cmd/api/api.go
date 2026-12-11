@@ -45,10 +45,10 @@ func startRouteV1(group *gin.RouterGroup) {
 
 	payments := group.Group("/payments")
 	{
-		payments.POST("", paymentApi.CreatePayment)
-		payments.GET("/booking/:bookingId", paymentApi.GetPaymentByBookingId)
-		payments.POST("/crypto/verify", paymentApi.VerifyCryptoPayment)
+		payments.POST("", rest.RequirePaymentActor, paymentApi.CreatePayment)
+		payments.GET("/booking/:bookingId", rest.RequirePaymentActor, paymentApi.GetPaymentByBookingId)
+		payments.POST("/crypto/verify", rest.RequirePaymentActor, paymentApi.VerifyCryptoPayment)
 		payments.POST("/webhooks/sepay", paymentApi.SePayWebhook)
-		payments.PATCH("/:paymentId/confirm", paymentApi.ConfirmPayment)
+		payments.PATCH("/:paymentId/confirm", rest.RequirePaymentActor, paymentApi.ConfirmPayment)
 	}
 }

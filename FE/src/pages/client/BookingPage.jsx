@@ -154,7 +154,7 @@ const BookingPage = () => {
 
       const response = await bookingService.createBooking(bookingData)
       if (response.code === 200) {
-        navigate(`/booking/${response.data.id}/payment`)
+        navigate(`/booking/${response.data.id}/checkout`)
       }
     } catch (err) {
       if (err.response?.status === 400 && err.response?.data?.error === 'Seat already booked') {

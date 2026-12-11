@@ -13,6 +13,8 @@ const PaymentPage = () => {
   const [booking, setBooking] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer)}, [])
 
   useEffect(() => {
     fetchBooking().then()
@@ -28,6 +30,8 @@ const PaymentPage = () => {
         return
       }
 
+      if (bookingResponse.data.checkout_status === "PENDING") {navigate(`/booking/${bookingId}/checkout`, {replace:true}); return}
+      if (bookingResponse.data.status !== "PENDING") {setError("Đơn hàng không còn chờ thanh toán");return}
       setBooking(bookingResponse.data)
 
       try {
@@ -36,7 +40,7 @@ const PaymentPage = () => {
           amount: bookingResponse.data.total_amount,
         })
       } catch (paymentErr) {
-        console.error('Error creating payment:', paymentErr)
+        setError(paymentErr.response?.data?.message || 'Không tạo được giao dịch thanh toán'); return
       }
     } catch (err) {
       console.error('Error fetching booking:', err)
@@ -74,6 +78,7 @@ const PaymentPage = () => {
     )
   }
 
+  const remaining = booking ? Math.max(0, Math.ceil((new Date(booking.created_at).getTime()+300000-now)/1000)) : 0
   return (
     <div className="min-h-screen bg-black">
       <Header />
@@ -95,9 +100,11 @@ const PaymentPage = () => {
       </div>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <p className="text-center text-yellow-300 mb-4">Thời gian giữ ghế: {String(Math.floor(remaining/60)).padStart(2,"0")}:{String(remaining%60).padStart(2,"0")}</p>
         <PaymentMethods
           booking={booking}
           isBoxOffice={false}
+          holdExpired={remaining===0}
           onPaymentSuccess={handlePaymentSuccess}
         />
 

@@ -2,6 +2,9 @@ package business
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -70,31 +73,87 @@ func NewPaymentBiz(i *do.Injector) (PaymentBiz, error) {
 	}, nil
 }
 
-func (b *paymentBiz) CreatePayment(ctx context.Context, bookingId string, amount float64) (*entity.Payment, error) {
-	existingPayment, _ := b.repo.FindByBookingId(ctx, bookingId)
-	if existingPayment != nil {
-		return existingPayment, nil
-	}
-
-	payment := &entity.Payment{
-		Id:          uuid.New().String(),
-		BookingId:   bookingId,
-		Amount:      amount,
-		PaymentDate: time.Now(),
-		Status:      entity.PaymentStatusPending,
-		CreatedAt:   time.Now(),
-	}
-
-	err := b.repo.Create(ctx, payment)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create payment: %w", err)
-	}
-
-	return payment, nil
+type actorKey struct{}
+type Actor struct {
+	ID   string
+	Role string
 }
 
+func WithActor(ctx context.Context, id, role string) context.Context {
+	return context.WithValue(ctx, actorKey{}, Actor{id, role})
+}
+
+type checkoutBooking struct {
+	UserID         string
+	BookingType    string
+	Status         string
+	CheckoutStatus string
+	TotalAmount    float64
+	DiscountAmount float64
+	CreatedAt      time.Time
+}
+
+func (b *paymentBiz) loadCheckout(ctx context.Context, db bun.IDB, bookingID string, lock bool) (checkoutBooking, error) {
+	var bk checkoutBooking
+	query := "SELECT user_id,booking_type,status,checkout_status,total_amount,discount_amount,created_at FROM bookings WHERE id=?"
+	if lock {
+		query += " FOR UPDATE"
+	}
+	err := db.NewRaw(query, bookingID).Scan(ctx, &bk)
+	if err != nil {
+		return bk, err
+	}
+	actor, ok := ctx.Value(actorKey{}).(Actor)
+	if !ok || actor.ID != bk.UserID {
+		return bk, fmt.Errorf("booking access denied")
+	}
+	return bk, nil
+}
+func (b *paymentBiz) CreatePayment(ctx context.Context, bookingId string, amount float64) (*entity.Payment, error) {
+	var payment *entity.Payment
+	err := b.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		bk, err := b.loadCheckout(ctx, tx, bookingId, true)
+		if err != nil {
+			return err
+		}
+		if bk.Status != "PENDING" || bk.BookingType == "ONLINE" && (bk.CheckoutStatus != "CONFIRMED" && bk.CheckoutStatus != "LEGACY" || time.Since(bk.CreatedAt) >= 5*time.Minute) {
+			return fmt.Errorf("checkout not confirmed or booking expired")
+		}
+		if absFloat(amount-bk.TotalAmount) > 0.01 || bk.TotalAmount <= 0 {
+			return fmt.Errorf("invalid payment amount")
+		}
+		existing := new(entity.Payment)
+		err = tx.NewSelect().Model(existing).Where("booking_id=?", bookingId).Scan(ctx)
+		if err == nil {
+			if absFloat(existing.Amount-bk.TotalAmount) > 0.01 {
+				return fmt.Errorf("payment amount mismatch")
+			}
+			payment = existing
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		payment = &entity.Payment{Id: uuid.NewString(), BookingId: bookingId, Amount: bk.TotalAmount, PaymentDate: time.Now(), Status: entity.PaymentStatusPending, CreatedAt: time.Now()}
+		_, err = tx.NewInsert().Model(payment).Exec(ctx)
+		return err
+	})
+	return payment, err
+}
 func (b *paymentBiz) GetPaymentByBookingId(ctx context.Context, bookingId string) (*entity.Payment, error) {
+	if _, err := b.loadCheckout(ctx, b.db, bookingId, false); err != nil {
+		return nil, err
+	}
 	return b.repo.FindByBookingId(ctx, bookingId)
+}
+func (b *paymentBiz) saveCompletedEvent(ctx context.Context, tx bun.Tx, data map[string]interface{}) error {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	event := &entity.OutboxEvent{EventType: string(entity.EventTypePaymentCompleted), Payload: string(payload), Status: string(entity.OutboxStatusPending)}
+	_, err = tx.NewInsert().Model(event).Exec(ctx)
+	return err
 }
 
 func (b *paymentBiz) ProcessSePayWebhook(ctx context.Context, webhook *entity.SePayWebhook) error {
@@ -194,14 +253,24 @@ func (b *paymentBiz) ProcessSePayWebhook(ctx context.Context, webhook *entity.Se
 	if err = b.repo.UpdatePaymentFields(ctx, tx, lockedPayment.Id, fields); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit payment confirmation: %w", err)
+	if err = b.saveCompletedEvent(ctx, tx, eventData); err != nil {
+		return err
 	}
-
-	return b.outboxClient.CreateOutboxEvent(ctx, string(entity.EventTypePaymentCompleted), eventData)
+	return tx.Commit()
 }
 
 func (b *paymentBiz) VerifyCryptoPayment(ctx context.Context, req *entity.CryptoVerificationRequest) error {
+	bk, err := b.loadCheckout(ctx, b.db, req.BookingId, false)
+	if err != nil {
+		return err
+	}
+	if bk.DiscountAmount > 0 {
+		return fmt.Errorf("voucher bookings require VND bank transfer")
+	}
+	if bk.Status != "PENDING" || absFloat(bk.TotalAmount-req.AmountVnd) > 0.01 {
+		return fmt.Errorf("invalid booking or amount")
+	}
+
 	if err := b.blockchainService.VerifyTransaction(ctx, req.TxHash, req.FromAddress, req.ToAddress, req.AmountEth); err != nil {
 		return fmt.Errorf("blockchain verification failed: %w", err)
 	}
@@ -234,6 +303,14 @@ func (b *paymentBiz) ConfirmPayment(ctx context.Context, paymentId string, payme
 		return fmt.Errorf("payment not found: %w", err)
 	}
 
+	bk, err := b.loadCheckout(ctx, b.db, payment.BookingId, false)
+	if err != nil {
+		return err
+	}
+	actor, _ := ctx.Value(actorKey{}).(Actor)
+	if bk.BookingType != "OFFLINE" || (actor.Role != "admin" && actor.Role != "ticket_staff" && actor.Role != "manager_staff") {
+		return fmt.Errorf("manual confirmation is only available at box office")
+	}
 	if payment.Status == entity.PaymentStatusCompleted {
 		return nil
 	}

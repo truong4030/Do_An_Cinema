@@ -180,6 +180,9 @@ func (p *Proxy) getTargetService(path string) (*ServiceInfo, string) {
 			Endpoint: p.config.Services.NotificationService,
 		}, path
 
+	case path == "/api/v1/vouchers", strings.HasPrefix(path, "/api/v1/vouchers/"), path == "/api/v1/admin/vouchers", strings.HasPrefix(path, "/api/v1/admin/vouchers/"), strings.HasPrefix(path, "/api/v1/bookings/") && strings.HasSuffix(path, "/checkout"):
+		return &ServiceInfo{Name: "voucher-service", Endpoint: p.config.Services.VoucherService}, path
+
 	case strings.HasPrefix(path, "/api/v1/bookings"),
 		strings.HasPrefix(path, "/api/v1/tickets"):
 		return &ServiceInfo{
@@ -245,6 +248,7 @@ func (p *Proxy) shouldForwardResponseHeader(header string) bool {
 func (p *Proxy) HealthCheck() map[string]bool {
 	services := map[string]config.ServiceEndpoint{
 		"auth-service":         p.config.Services.AuthService,
+		"voucher-service":      p.config.Services.VoucherService,
 		"movie-service":        p.config.Services.MovieService,
 		"notification-service": p.config.Services.NotificationService,
 		"user-service":         p.config.Services.UserService,

@@ -225,21 +225,43 @@ func (s *BookingService) checkSeatAvailability(ctx context.Context, showtimeId s
 }
 
 func (s *BookingService) CreateBooking(ctx context.Context, userId string, showtimeId string, seatIds []string, totalAmount int, bookingType models.BookingType) (*models.Booking, error) {
+	if bookingType != models.BookingTypeOnline && bookingType != models.BookingTypeOffline {
+		return nil, ErrInvalidBookingData
+	}
+	if len(seatIds) == 0 || len(seatIds) > 10 {
+		return nil, ErrInvalidBookingData
+	}
+	seen := map[string]bool{}
+	for _, id := range seatIds {
+		if seen[id] {
+			return nil, ErrInvalidBookingData
+		}
+		seen[id] = true
+	}
 	if err := s.checkSeatAvailability(ctx, showtimeId, seatIds, userId); err != nil {
 		return nil, err
 	}
 
 	lockDuration := 5 * time.Minute
-	_, err := s.acquireDistributedSeatLocks(ctx, showtimeId, seatIds, userId, lockDuration)
+	lockedKeys, err := s.acquireDistributedSeatLocks(ctx, showtimeId, seatIds, userId, lockDuration)
 	if err != nil {
 		return nil, err
 	}
 
+	committed := false
+	defer func() {
+		if !committed {
+			s.releaseDistributedSeatLocks(ctx, lockedKeys)
+		}
+	}()
 	seatsWithPrice, err := s.movieClient.GetSeatsWithPrice(ctx, showtimeId, seatIds)
 	if err != nil {
 		return nil, fmt.Errorf("failed to validate seat prices: %w", err)
 	}
 
+	if len(seatsWithPrice.Data) != len(seatIds) {
+		return nil, ErrInvalidBookingData
+	}
 	for _, seat := range seatsWithPrice.Data {
 		if !seat.Available {
 			return nil, fmt.Errorf("seat %s (%s) is not available", seat.SeatNumber, seat.SeatId)
@@ -255,13 +277,19 @@ func (s *BookingService) CreateBooking(ctx context.Context, userId string, showt
 		}
 	}
 
+	checkoutStatus := "PENDING"
+	if bookingType == models.BookingTypeOffline {
+		checkoutStatus = "CONFIRMED"
+	}
 	booking := &models.Booking{
-		Id:          uuid.New().String(),
-		UserId:      userId,
-		ShowtimeId:  showtimeId,
-		TotalAmount: expectedTotal,
-		Status:      models.BookingStatusPending,
-		BookingType: bookingType,
+		Id:             uuid.New().String(),
+		UserId:         userId,
+		ShowtimeId:     showtimeId,
+		TotalAmount:    expectedTotal,
+		OriginalAmount: &expectedTotal,
+		CheckoutStatus: checkoutStatus,
+		Status:         models.BookingStatusPending,
+		BookingType:    bookingType,
 	}
 
 	eventData := &models.BookingEventData{
@@ -274,13 +302,21 @@ func (s *BookingService) CreateBooking(ctx context.Context, userId string, showt
 	}
 
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		return datastore.CreateBooking(ctx, tx, booking)
+		if err := datastore.CreateBooking(ctx, tx, booking); err != nil {
+			return err
+		}
+		for _, seat := range seatsWithPrice.Data {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO booking_seats(booking_id,seat_id,seat_number,price) SELECT ?,id,row_number || seat_number,? FROM seats WHERE id=?", booking.Id, seat.Price, seat.SeatId); err != nil {
+				return err
+			}
+		}
+		return datastore.CreateOutboxEvent(ctx, tx, models.EventTypeBookingCreated, eventData)
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	_ = s.outboxClient.CreateOutboxEvent(ctx, string(models.EventTypeBookingCreated), eventData)
+	committed = true
 
 	return booking, nil
 }

@@ -89,6 +89,7 @@ export default function Header() {
             >
               Tin tức
             </Link>
+            <Link to="/vouchers" className="text-gray-300 hover:text-red-400 transition-colors">Ưu đãi</Link>
           </nav>
 
           {/* Right Side - Search, Location, User */}
@@ -157,6 +158,7 @@ export default function Header() {
                     >
                       Lịch sử đặt vé
                     </Link>
+                    <Link to="/my-vouchers" className="block px-4 py-2 text-gray-300 hover:text-red-400">Voucher của tôi</Link>
                     <button
                       type="button"
                       onClick={handleLogout}
@@ -223,6 +225,7 @@ export default function Header() {
               >
                 Tin tức
               </Link>
+              <Link to="/vouchers" className="block py-2 text-gray-300 hover:text-red-400">Ưu đãi</Link>
             </nav>
           </div>
         )}
