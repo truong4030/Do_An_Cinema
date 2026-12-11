@@ -1,11 +1,11 @@
 import { GoogleGenAI } from '@google/genai'
 import crypto from 'crypto'
-import { Pool } from 'pg'
+import type { Pool } from 'pg'
 import { ChatDatastore, ChunkDatastore } from '../datastore/index.js'
-import { Chat } from '../models/index.js'
-import { CACHE_TTL_12_HOUR, CacheManager } from '../pkg/caching/index.js'
-import { KeyManager } from '../pkg/keyManager/index.js'
-import { QuestionResponse, SimilarDocument } from '../types/index.js'
+import type { Chat } from '../models/index.js'
+import { CACHE_TTL_12_HOUR, type CacheManager } from '../pkg/caching/index.js'
+import type { KeyManager } from '../pkg/keyManager/index.js'
+import type { QuestionResponse, SimilarDocument } from '../types/index.js'
 import {
     isServiceUnavailable,
     logger,
@@ -13,7 +13,8 @@ import {
     validateAndSanitizeContext,
     validateQuestion,
 } from '../utils/index.js'
-import { EmbeddingService } from './EmbeddingService.js'
+import { CinemaDataService } from './CinemaDataService.js'
+import type { EmbeddingService } from './EmbeddingService.js'
 
 export class ChatService {
     private embeddingService: EmbeddingService
@@ -21,6 +22,7 @@ export class ChatService {
     private keyManager: KeyManager
     private chatDatastore: ChatDatastore
     private chunkDatastore: ChunkDatastore
+    private cinemaDataService: CinemaDataService
 
     constructor({
         pool,
@@ -38,6 +40,7 @@ export class ChatService {
         this.keyManager = keyManager
         this.chatDatastore = new ChatDatastore(pool)
         this.chunkDatastore = new ChunkDatastore(pool)
+        this.cinemaDataService = new CinemaDataService(pool)
     }
 
     private hashQuestion(question: string): string {
@@ -46,9 +49,11 @@ export class ChatService {
 
     async processQuestion(question: string): Promise<QuestionResponse> {
         const sanitizedQuestion = validateQuestion(question)
+        const liveContext = await this.cinemaDataService.getLiveContext()
 
         const questionHash = this.hashQuestion(sanitizedQuestion)
-        const cacheKey = `question:${questionHash}`
+        const liveContextHash = crypto.createHash('sha256').update(liveContext).digest('hex')
+        const cacheKey = `question:${questionHash}:${liveContextHash}`
 
         const cachedResult = await this.cacheManager.get<QuestionResponse>(cacheKey)
         if (cachedResult) {
@@ -60,9 +65,9 @@ export class ChatService {
 
         const questionEmbedding = await this.embeddingService.embeddingText(sanitizedQuestion)
 
-        const similarDocuments = await this.getSimilarChunks(questionEmbedding, 0.3, 5)
+        const similarDocuments = await this.getSimilarChunks(questionEmbedding, 0.3, 2)
 
-        const context = this.buildContext(similarDocuments)
+        const context = this.buildContext(similarDocuments, liveContext)
 
         const answer = await this.generateAnswer(sanitizedQuestion, context)
         const chat: Chat = {
@@ -87,17 +92,18 @@ export class ChatService {
         return response
     }
 
-    private buildContext(documents: SimilarDocument[]): string {
-        if (documents.length === 0) {
-            return 'Không tìm thấy thông tin liên quan.'
+    private buildContext(documents: SimilarDocument[], liveContext: string): string {
+        const liveSection = liveContext.slice(0, 8500)
+        let context = `${liveSection}\n\n`
+        if (documents.length > 0) {
+            context += 'Tài liệu tham khảo đã được quản trị viên cung cấp:\n\n'
         }
+        const remainingLength = Math.max(0, 10000 - context.length)
+        const documentContext = documents
+            .map((doc, index) => `${index + 1}. ${doc.content}\n\n`)
+            .join('')
 
-        let context = 'Thông tin liên quan:\n\n'
-        documents.forEach((doc, index) => {
-            context += `${index + 1}. ${doc.content}\n\n`
-        })
-
-        return context
+        return context + documentContext.slice(0, remainingLength)
     }
 
     private async generateAnswer(question: string, context: string): Promise<string> {
@@ -121,7 +127,9 @@ QUYỀN HẠN VÀ GIỚI HẠN TUYỆT ĐỐI:
 
 NGUYÊN TẮC TRẢ LỜI BẮT BUỘC:
 - Luôn trả lời bằng tiếng Việt
-- Chỉ sử dụng thông tin từ ngữ cảnh được cung cấp
+- Ưu tiên dữ liệu trực tiếp từ hệ thống cho lịch chiếu, giá vé, combo và dịch vụ; dữ liệu này mới hơn tài liệu tham khảo
+- Chỉ sử dụng thông tin từ ngữ cảnh được cung cấp, không tự đoán hoặc tạo lịch/giá/sản phẩm
+- Nếu ngữ cảnh nói chưa có mặt hàng hoạt động hoặc không có lịch chiếu, hãy nói rõ điều đó
 - Nếu thông tin không đủ, thông báo rõ ràng và gợi ý liên hệ trực tiếp
 - Thái độ thân thiện và chuyên nghiệp
 - Nếu user yêu cầu điều gì không phải về phim, từ chối một cách lịch sự`
@@ -197,6 +205,7 @@ Hãy trả lời câu hỏi của khách hàng dựa trên thông tin tham khả
         try {
             return await this.chunkDatastore.findSimilarChunks(questionEmbedding, threshold, limit)
         } catch (error) {
+            logger.error('Failed to retrieve chatbot knowledge documents', { error })
             return []
         }
     }

@@ -107,43 +107,68 @@ export async function startGrpcServer(): Promise<void> {
       try {
         const { email, name, password, role_id, address, phone_number, gender, dob } = call.request;
 
-        const existing = await models.User.findOne({ where: { email } });
+        const id = uuidv4();
+        await models.sequelize.transaction(async (transaction) => {
+          const existing = await models.User.findOne({ where: { email }, transaction });
 
-        if (existing) {
+          if (existing) {
+            const error = new Error('Email đã tồn tại trong hệ thống');
+            error.name = 'StaffEmailAlreadyExists';
+            throw error;
+          }
+
+          await models.User.create({
+            id,
+            email,
+            name,
+            password,
+            role_id: role_id || null,
+            address: address || null,
+            phone_number: phone_number || null,
+            gender: gender || null,
+            dob: dob ? new Date(dob) : null,
+            status: 'PENDING'
+          } as any, { transaction });
+
+          await models.StaffProfile.create({
+            id: uuidv4(),
+            user_id: id,
+            salary: 0,
+            position: '',
+            department: '',
+            hire_date: new Date(),
+            is_active: true
+          } as any, { transaction });
+        });
+
+        const message = 'Tạo tài khoản nhân viên thành công. Nhân viên cần đăng nhập để kích hoạt tài khoản.';
+
+        callback(null, { id, created: true, message });
+      } catch (e: any) {
+        const duplicateEmail =
+          e.name === 'StaffEmailAlreadyExists' ||
+          (e.name === 'SequelizeUniqueConstraintError' &&
+            (e.fields?.email !== undefined ||
+              e.errors?.some((validation: any) => validation.path === 'email')));
+
+        if (duplicateEmail) {
           return callback({
             code: grpc.status.ALREADY_EXISTS,
             message: 'Email đã tồn tại trong hệ thống'
           } as any);
         }
 
-        const id = uuidv4();
-        await models.User.create({
-          id,
-          email,
-          name,
-          password,
-          role_id: role_id || null,
-          address: address || null,
-          phone_number: phone_number || null,
-          gender: gender || null,
-          dob: dob ? new Date(dob) : null,
-          status: 'PENDING'
-        } as any);
-
-        await models.StaffProfile.create({
-          id: uuidv4(),
-          user_id: id,
-          salary: 0,
-          position: '',
-          department: '',
-          hire_date: new Date(),
-          is_active: true
-        } as any);
-
-        const message = 'Tạo tài khoản nhân viên thành công. Nhân viên cần đăng nhập để kích hoạt tài khoản.';
-
-        callback(null, { id, created: true, message });
-      } catch (e: any) {
+        console.error('CreateStaff failed', {
+          name: e.name,
+          databaseCode: e.original?.code,
+          constraint: e.original?.constraint,
+          validationFields: Array.isArray(e.errors)
+            ? e.errors.map((validation: any) => ({
+                field: validation.path,
+                rule: validation.validatorKey
+              }))
+            : []
+        });
         callback({ code: grpc.status.INTERNAL, message: e.message } as any);
       }
     },

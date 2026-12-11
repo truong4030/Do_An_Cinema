@@ -1,9 +1,9 @@
-import express, { Express } from 'express'
-import fileUpload from 'express-fileupload'
 import cors from 'cors'
 import dotenv from 'dotenv'
+import express, { type Express } from 'express'
+import fileUpload from 'express-fileupload'
 import { createAppContainer } from './container/container'
-import { corsMiddleware } from './middleware'
+import { corsMiddleware, requireManager } from './middleware'
 import { logger } from './utils'
 
 dotenv.config()
@@ -27,9 +27,21 @@ async function startServer() {
             }),
         )
 
-        const { chatHandler, documentHandler } = container
+        const { chatHandler, documentHandler, catalogHandler } = container
 
         app.post('/api/v1/chatbot/message', (req, res) => chatHandler.sendMessage(req, res))
+        app.get('/api/v1/chatbot/catalog', requireManager, (req, res) =>
+            catalogHandler.listItems(req, res),
+        )
+        app.post('/api/v1/chatbot/catalog', requireManager, (req, res) =>
+            catalogHandler.createItem(req, res),
+        )
+        app.put('/api/v1/chatbot/catalog/:id', requireManager, (req, res) =>
+            catalogHandler.updateItem(req, res),
+        )
+        app.delete('/api/v1/chatbot/catalog/:id', requireManager, (req, res) =>
+            catalogHandler.deleteItem(req, res),
+        )
         app.post('/api/v1/chatbot/document/upload', (req, res) =>
             documentHandler.uploadDocument(req, res),
         )

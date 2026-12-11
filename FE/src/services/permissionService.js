@@ -80,7 +80,7 @@ export const permissionService = {
       }
 
       // Fetch latest permissions for the role
-      const rolePermsRes = await this.getRolePermissions(roleId)
+      const rolePermsRes = await permissionService.getRolePermissions(roleId)
       if (rolePermsRes.success && rolePermsRes.data) {
         const permissions = (rolePermsRes.data.permissions || []).map(p => p.code)
 

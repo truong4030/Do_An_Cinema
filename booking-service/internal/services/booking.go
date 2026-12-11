@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -469,6 +470,9 @@ func (s *BookingService) SearchTickets(ctx context.Context, bookingId, showtimeI
 		var err error
 		booking, err = datastore.GetBookingByIdWithTickets(ctx, s.roDb, bookingId)
 		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return []*types.TicketWithBookingInfo{}, nil
+			}
 			return nil, err
 		}
 		tickets = booking.Ticket

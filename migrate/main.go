@@ -96,6 +96,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		datastore.CreateDocumentTable,
 		datastore.CreateDocumentChunkTable,
 		datastore.CreateChatTable,
+		datastore.CreateChatbotCatalogItemTable,
 	}
 
 	for _, migrateFunc := range migrationFuncs {
@@ -111,6 +112,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 func DropAllTables(ctx context.Context, db *bun.DB) error {
 	dropFuncs := []func(context.Context, *bun.DB) error{
 		datastore.DropChatTable,
+		datastore.DropChatbotCatalogItemTable,
 		datastore.DropDocumentChunkTable,
 		datastore.DropDocumentTable,
 		//datastore.DropNewsSummaryTable,

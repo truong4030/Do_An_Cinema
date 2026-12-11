@@ -874,17 +874,20 @@ Get booking analytics.
 
 ### Ask Question
 
-Send a question to the AI chatbot.
+Send a question to the AI chatbot. In addition to uploaded knowledge documents, the
+chatbot reads upcoming showtimes and base ticket prices from the cinema database and
+active combos/services from the chatbot catalog. Live showtimes are limited to the
+next seven days.
 
-**Endpoint:** `POST /api/v1/chatbot/ask`
+**Endpoint:** `POST /api/v1/chatbot/message`
 
-**Headers:** `Authorization: Bearer <token>`
+No login is required for customer questions.
 
 **Request Body:**
 ```json
 {
-  "message": "What movies are playing this weekend?",
-  "conversation_id": "optional-conversation-id"
+  "message": "Ngày mai có phim gì?",
+  "conversation_id": null
 }
 ```
 
@@ -893,42 +896,56 @@ Send a question to the AI chatbot.
 {
   "success": true,
   "data": {
-    "conversation_id": "conv-123",
-    "message": "What movies are playing this weekend?",
-    "response": "This weekend we have several great movies playing including 'The Great Adventure', 'Comedy Night', and 'Space Odyssey'. Would you like to know the showtimes?",
-    "timestamp": "2025-01-10T12:00:00Z"
+    "response": "Thông tin lịch chiếu hiện có...",
+    "message": "Thông tin lịch chiếu hiện có...",
+    "conversation_id": "generated-conversation-id",
+    "cached": false
   }
 }
 ```
 
 ---
 
-### Upload Knowledge Document
+### Manage Chatbot Combos and Services
 
-Upload a PDF document to the chatbot knowledge base (admin only).
+List, create, update, and delete combos or cinema services used in chatbot answers.
+These endpoints require a Bearer token for an `admin` or `manager_staff` account.
 
-**Endpoint:** `POST /api/v1/chatbot/documents`
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/chatbot/catalog` | List all catalog items |
+| `POST` | `/api/v1/chatbot/catalog` | Add a combo or service |
+| `PUT` | `/api/v1/chatbot/catalog/:id` | Update a combo or service |
+| `DELETE` | `/api/v1/chatbot/catalog/:id` | Remove an item |
 
-**Headers:**
-- `Authorization: Bearer <admin-token>`
-- `Content-Type: multipart/form-data`
+Example request body for create/update:
 
-**Request Body:**
-- `file` (file): PDF document
-
-**Response:** `201 Created`
 ```json
 {
-  "success": true,
-  "data": {
-    "document_id": 1,
-    "filename": "cinema-policies.pdf",
-    "chunks_created": 25,
-    "uploaded_at": "2025-01-10T12:00:00Z"
-  },
-  "message": "Document uploaded and processed successfully"
+  "item_type": "combo",
+  "name": "Combo đôi",
+  "description": "Một bắp lớn và hai nước ngọt",
+  "price": 120000,
+  "is_active": true
 }
 ```
+
+The `JWT_SECRET` used by the chatbot must match the one used by auth-service. Set it
+in the repository-root `.env`; do not commit or share the secret.
+
+### Upload Static Knowledge Document
+
+Use the admin page **Chatbot Documents** for policies and other information that is
+not stored as structured cinema data.
+
+**Endpoint:** `POST /api/v1/chatbot/document/upload`
+
+**Content-Type:** `multipart/form-data`
+
+**Form fields:** `document` (required, `.txt`, `.md`, or `.pdf`), `title` (optional).
+
+Uploaded documents are embedded for retrieval. The chatbot refreshes cached answers
+after a document finishes processing.
 
 ---
 

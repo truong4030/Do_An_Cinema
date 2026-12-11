@@ -4,6 +4,7 @@ import BoxOfficePage from '../pages/admin/BoxOfficePage'
 import BoxOfficePaymentPage from '../pages/admin/BoxOfficePaymentPage'
 import TicketSearchPage from '../pages/admin/TicketSearchPage'
 import ChatbotDocumentsPage from '../pages/admin/ChatbotDocumentsPage'
+import ChatbotCatalogPage from '../pages/admin/ChatbotCatalogPage'
 import DashboardPage from '../pages/admin/DashboardPage'
 import MovieDetailPage from '../pages/admin/MovieDetailPage'
 import MovieFormPage from '../pages/admin/MovieFormPage'
@@ -75,14 +76,16 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
     return children
   }
 
-  const TicketStaffRoute = ({ children }) => {
+  const TicketStaffRoute = ({ children, permission }) => {
     if (!adminToken) {
       return <Navigate to="/admin/login" replace />
     }
 
     const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}')
-    if (adminUser.role !== 'ticket_staff') {
-      return <Navigate to="/admin/dashboard" replace />
+    const hasAllowedRole = adminUser.role === 'ticket_staff' || adminUser.role === 'admin'
+    const hasPermission = adminUser.permissions?.includes(permission)
+    if (!hasAllowedRole || !hasPermission) {
+      return <Navigate to={adminUser.role === 'ticket_staff' ? '/' : '/admin/dashboard'} replace />
     }
 
     return children
@@ -359,7 +362,7 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/box-office"
         element={
-          <TicketStaffRoute>
+          <TicketStaffRoute permission="ticket_issue">
             <BoxOfficePage />
           </TicketStaffRoute>
         }
@@ -368,7 +371,7 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/box-office/payment/:bookingId"
         element={
-          <TicketStaffRoute>
+          <TicketStaffRoute permission="ticket_issue">
             <BoxOfficePaymentPage />
           </TicketStaffRoute>
         }
@@ -377,7 +380,7 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/ticket-search"
         element={
-          <TicketStaffRoute>
+          <TicketStaffRoute permission="ticket_view">
             <TicketSearchPage />
           </TicketStaffRoute>
         }
@@ -390,6 +393,14 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
           <AdminRoute>
             <ChatbotDocumentsPage />
           </AdminRoute>
+        }
+      />
+      <Route
+        path="/admin/chatbot-catalog"
+        element={
+          <ManagerRoute>
+            <ChatbotCatalogPage />
+          </ManagerRoute>
         }
       />
 

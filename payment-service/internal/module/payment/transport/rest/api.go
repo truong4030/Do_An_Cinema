@@ -1,8 +1,10 @@
 package rest
 
 import (
-	"fmt"
+	"crypto/subtle"
 	"net/http"
+	"os"
+	"strings"
 
 	"payment-service/internal/module/payment/business"
 	"payment-service/internal/module/payment/entity"
@@ -13,6 +15,20 @@ import (
 
 type handler struct {
 	paymentBiz business.PaymentBiz
+}
+
+func hasValidSePayAuthorization(header, token string) bool {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return false
+	}
+
+	parts := strings.SplitN(strings.TrimSpace(header), " ", 2)
+	if len(parts) != 2 || (!strings.EqualFold(parts[0], "Bearer") && !strings.EqualFold(parts[0], "Apikey")) {
+		return false
+	}
+
+	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(parts[1])), []byte(token)) == 1
 }
 
 func NewAPI(i *do.Injector) (*handler, error) {
@@ -81,6 +97,21 @@ func (h *handler) GetPaymentByBookingId(c *gin.Context) {
 }
 
 func (h *handler) SePayWebhook(c *gin.Context) {
+	webhookToken := os.Getenv("SEPAY_WEBHOOK_TOKEN")
+	if strings.TrimSpace(webhookToken) == "" {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "Webhook authentication is not configured",
+		})
+		return
+	}
+	if !hasValidSePayAuthorization(c.GetHeader("Authorization"), webhookToken) {
+		c.Header("WWW-Authenticate", "Bearer")
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Unauthorized",
+		})
+		return
+	}
+
 	webhook := new(entity.SePayWebhook)
 	if err := c.ShouldBindJSON(webhook); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -96,13 +127,10 @@ func (h *handler) SePayWebhook(c *gin.Context) {
 		return
 	}
 
-	fmt.Println("webhook data:", webhook)
-
 	err := h.paymentBiz.ProcessSePayWebhook(c.Request.Context(), webhook)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to process webhook",
-			"details": err.Error(),
+			"error": "Failed to process webhook",
 		})
 		return
 	}

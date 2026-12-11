@@ -56,7 +56,14 @@ func RequireAuth(auth AuthService, cacheService caching.Cache) echo.MiddlewareFu
 			}
 
 			if status != 200 {
-				return response.Forbidden(c, "Forbidden: invalid user status")
+				switch status {
+				case 401:
+					return response.Unauthorized(c, "Unauthorized: token validation failed")
+				case 403:
+					return response.Forbidden(c, "Forbidden: invalid user status")
+				default:
+					return response.InternalServerError(c, "Token validation service failed")
+				}
 			}
 
 			claims, err := parseJWTClaims(token)

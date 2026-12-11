@@ -50,6 +50,7 @@ const TicketSearchPage = () => {
       setLoading(true)
       setError('')
       setSuccess('')
+      setTickets([])
 
       let ticketsData = []
       for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -89,6 +90,8 @@ const TicketSearchPage = () => {
       setError('Vui lòng nhập giá trị tìm kiếm')
       return
     }
+
+    setTickets([])
 
     try {
       setLoading(true)
@@ -208,13 +211,18 @@ const TicketSearchPage = () => {
                   {searchType === 'booking_id' ? 'Mã đặt vé' : 'Suất chiếu'}
                 </label>
                 {searchType === 'booking_id' ? (
-                  <input
-                    type="text"
-                    value={searchValue}
-                    onChange={(e) => setSearchValue(e.target.value)}
-                    placeholder="Nhập mã đặt vé"
-                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
-                  />
+                  <>
+                    <input
+                      type="text"
+                      value={searchValue}
+                      onChange={(e) => setSearchValue(e.target.value)}
+                      placeholder="Nhập mã đặt vé (Booking ID)"
+                      className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      Mã đặt vé khác với mã vé riêng hiển thị trong kết quả.
+                    </p>
+                  </>
                 ) : (
                   <select
                     value={searchValue}

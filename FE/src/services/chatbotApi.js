@@ -80,4 +80,24 @@ export const chatbotService = {
       throw error
     }
   },
+
+  listCatalogItems: async () => {
+    const response = await apiClient.get('/chatbot/catalog')
+    return response.data
+  },
+
+  createCatalogItem: async (item) => {
+    const response = await apiClient.post('/chatbot/catalog', item)
+    return response.data
+  },
+
+  updateCatalogItem: async (id, item) => {
+    const response = await apiClient.put(`/chatbot/catalog/${id}`, item)
+    return response.data
+  },
+
+  deleteCatalogItem: async (id) => {
+    const response = await apiClient.delete(`/chatbot/catalog/${id}`)
+    return response.data
+  },
 }

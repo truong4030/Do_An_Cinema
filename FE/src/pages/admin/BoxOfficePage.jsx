@@ -71,23 +71,16 @@ const BoxOfficePage = () => {
       setLoading(true)
       setError('')
 
-      const today = new Date()
-      const tomorrow = new Date(today)
-      tomorrow.setDate(tomorrow.getDate() + 1)
-
-      const dateFrom = today.toISOString().split('T')[0]
-      const dateTo = tomorrow.toISOString().split('T')[0]
-
       const response = await showtimeService.getShowtimes(
         1,
-        12,
+        1000,
         '',
         '',
         '',
         '',
         'SCHEDULED',
-        dateFrom,
-        dateTo,
+        '',
+        '',
         true
       )
 

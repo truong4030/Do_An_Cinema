@@ -1,11 +1,12 @@
-import { Pool } from 'pg'
 import path from 'path'
+import type { Pool } from 'pg'
 import { v4 as uuidv4 } from 'uuid'
-import { Document, DocumentStatus, DocumentChunk } from '../models/index.js'
-import { DocumentDatastore, ChunkDatastore } from '../datastore/index.js'
-import { CacheManager } from '../pkg/caching/index.js'
-import { TextExtractor, splitIntoChunks, ChunkConfig } from '../utils/index.js'
-import { EmbeddingService } from './EmbeddingService.js'
+import { ChunkDatastore, DocumentDatastore } from '../datastore/index.js'
+import { type Document, type DocumentChunk, DocumentStatus } from '../models/index.js'
+import type { CacheManager } from '../pkg/caching/index.js'
+import { type ChunkConfig, splitIntoChunks, TextExtractor } from '../utils/index.js'
+import { logger } from '../utils/logger.js'
+import type { EmbeddingService } from './EmbeddingService.js'
 
 export class DocumentService {
     private cacheManager: CacheManager
@@ -39,8 +40,7 @@ export class DocumentService {
         try {
             const fileInfo = await this.extractor.getFileInfo(filePath)
             size = fileInfo.size as number
-        } catch (error) {
-        }
+        } catch (error) {}
 
         const doc: Document = {
             id: uuidv4(),
@@ -57,8 +57,7 @@ export class DocumentService {
         this.processChunks(doc, content).catch(() => {
             this.documentDatastore
                 .updateDocumentStatus(doc.id, DocumentStatus.FAILED)
-                .catch(() => {
-                })
+                .catch(() => {})
         })
 
         return doc
@@ -101,10 +100,14 @@ export class DocumentService {
 
         await this.chunkDatastore.batchCreateChunks(docChunks)
 
-        await this.cacheManager.invalidatePattern('document_chunks').catch(() => {
-        })
+        await this.cacheManager.invalidatePattern('document_chunks').catch(() => {})
 
         await this.documentDatastore.updateDocumentStatus(doc.id, DocumentStatus.COMPLETED)
+        await this.cacheManager.invalidatePattern('question:*').catch((error) => {
+            logger.error('Failed to invalidate cached chatbot answers after document processing', {
+                error,
+            })
+        })
     }
 
     async getDocument(docID: string): Promise<Document | null> {
@@ -120,7 +123,11 @@ export class DocumentService {
 
         await this.documentDatastore.deleteDocument(docID)
 
-        await this.cacheManager.invalidatePattern('document_chunks').catch(() => {
+        await this.cacheManager.invalidatePattern('document_chunks').catch(() => {})
+        await this.cacheManager.invalidatePattern('question:*').catch((error) => {
+            logger.error('Failed to invalidate cached chatbot answers after document deletion', {
+                error,
+            })
         })
     }
 

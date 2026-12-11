@@ -155,6 +155,12 @@ export default function AdminLayout({ children }) {
       icon: FaRobot,
       permission: 'news_manage',
     },
+    {
+      path: '/admin/chatbot-catalog',
+      label: 'Combo/dịch vụ Chatbot',
+      icon: FaRobot,
+      permission: 'news_manage',
+    },
   ]
 
   return (

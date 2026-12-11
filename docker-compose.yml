@@ -96,6 +96,7 @@ services:
     env_file:
       - ./auth-service/.env
     environment:
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - REDIS_URL=redis://redis:6379
@@ -168,6 +169,8 @@ services:
     ports:
       - "8086:8086"
     environment:
+      # Set the SePay API Key here; SePay sends it as "Authorization: Apikey <key>".
+      - SEPAY_WEBHOOK_TOKEN=${SEPAY_WEBHOOK_TOKEN:-}
       - DB_CONNECTION=postgres
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -270,6 +273,13 @@ services:
     container_name: chatbot
     env_file:
       - ./chatbot/.env
+    environment:
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=cinema_app
     ports:
       - "8089:8089"
     restart: unless-stopped
@@ -277,6 +287,8 @@ services:
       migrate:
         condition: service_completed_successfully
       redis:
+        condition: service_started
+      auth-service:
         condition: service_started
 
   frontend:

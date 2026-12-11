@@ -103,7 +103,7 @@ const StaffFormPage = () => {
           role: formData.role,
           address: formData.address,
           phone_number: formData.phone_number,
-          gender: formData.gender,
+          gender: formData.gender || null,
           dob: formData.dob,
         }
 

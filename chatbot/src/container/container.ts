@@ -1,11 +1,11 @@
 import { asClass, asFunction, createContainer, InjectionMode } from 'awilix'
-import { Pool } from 'pg'
+import type { Pool } from 'pg'
 import DatabaseManager from '../config/database'
 import { RedisManager } from '../config/redis'
+import { CatalogHandler, ChatHandler, DocumentHandler } from '../handlers'
+import { CacheManager, RedisCache } from '../pkg/caching'
 import { KeyManager } from '../pkg/keyManager'
-import { RedisCache, CacheManager } from '../pkg/caching'
-import { EmbeddingService, DocumentService, ChatService } from '../services'
-import { ChatHandler, DocumentHandler } from '../handlers'
+import { CatalogService, ChatService, DocumentService, EmbeddingService } from '../services'
 
 export interface AppContainer {
     pool: Pool
@@ -16,6 +16,8 @@ export interface AppContainer {
     chatService: ChatService
     chatHandler: ChatHandler
     documentHandler: DocumentHandler
+    catalogService: CatalogService
+    catalogHandler: CatalogHandler
 }
 
 export async function createAppContainer(): Promise<AppContainer> {
@@ -77,6 +79,10 @@ export async function createAppContainer(): Promise<AppContainer> {
         chatHandler: asClass(ChatHandler).singleton(),
 
         documentHandler: asClass(DocumentHandler).singleton(),
+
+        catalogService: asClass(CatalogService).singleton(),
+
+        catalogHandler: asClass(CatalogHandler).singleton(),
     })
 
     console.log('Dependency injection container initialized')
