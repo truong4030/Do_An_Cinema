@@ -1,6 +1,5 @@
 import Joi from 'joi';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import {NextFunction, Request, Response} from 'express';
 
 import { userClient } from '../services/userGrpcClient.js';
@@ -303,15 +302,14 @@ class AuthController {
         }
       }
 
-      const token = jwt.sign(
+      const token = TokenService.signToken(
         {
           userId: userResp.user.id,
           email: userResp.user.email,
           role: userRole,
           roleId: userRoleId,
           permissions: permissions
-        },
-        (process.env.JWT_SECRET || 'your-secret-key') as string,
+        }
       );
 
       const userInfo = {
@@ -417,15 +415,14 @@ class AuthController {
         }
       }
 
-      const token = jwt.sign(
+      const token = TokenService.signToken(
         {
           userId: userResp.user.id,
           email: userResp.user.email,
           role: userRole,
           roleId: userRoleId,
           permissions: permissions
-        },
-        (process.env.JWT_SECRET || 'your-secret-key') as string,
+        }
       );
 
       const userInfo = {

@@ -7,13 +7,13 @@ const statusLabels = {
 
 export default function VoucherCard({ voucher: v, action }) {
   return (
-    <article className="rounded-xl bg-gray-900 border border-gray-700 overflow-hidden">
+    <article className="rounded-xl bg-gray-900 border border-gray-800 overflow-hidden shadow-lg hover:border-red-600/70 hover:-translate-y-1 transition-all duration-300">
       <div className="border-l-4 border-red-500 p-5">
         <div className="flex justify-between items-start gap-3">
           <span className="text-red-400 font-bold text-2xl">Giảm {voucherLabel(v)}</span>
-          <span className="text-xs bg-gray-800 px-2 py-1 rounded">{v.code}</span>
+          <span className="text-xs bg-gray-800 px-2 py-1 rounded text-gray-300">{v.code}</span>
         </div>
-        <h3 className="mt-3 font-semibold text-lg">{v.name}</h3>
+        <h3 className="mt-3 font-semibold text-lg text-white">{v.name}</h3>
         <p className="mt-1 text-sm text-gray-300">{v.description}</p>
         <ul className="text-sm text-gray-400 mt-3 space-y-1">
           <li>Đơn tối thiểu: {money(v.min_order_amount)}</li>

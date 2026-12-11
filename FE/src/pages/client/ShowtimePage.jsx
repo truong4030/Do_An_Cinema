@@ -192,18 +192,22 @@ export default function ShowtimePage() {
   const availableDates = getAvailableDates()
 
   return (
-    <div className="min-h-screen bg-black">
+    <div className="min-h-screen bg-gradient-to-b from-gray-900 via-black to-gray-900">
       <Header />
 
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        {/* Page Header */}
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-white mb-4">Lịch Chiếu Phim</h1>
-          <p className="text-gray-400 text-lg">Chọn suất chiếu phù hợp với bạn</p>
+      <div className="bg-gradient-to-r from-red-900/20 to-purple-900/20 py-16">
+        <div className="max-w-7xl mx-auto px-4">
+          <h1 className="text-4xl md:text-5xl font-bold text-white mb-4 flex items-center gap-3">
+            <FaCalendarAlt className="text-red-500" />
+            Lịch Chiếu Phim
+          </h1>
+          <p className="text-gray-300 text-lg">Chọn suất chiếu phù hợp với bạn</p>
         </div>
+      </div>
 
+      <div className="max-w-7xl mx-auto px-4 py-8">
         {/* Date Selection */}
-        <div className="mb-8">
+        <div className="mb-8 bg-gray-900/80 border border-gray-800 rounded-2xl p-5 shadow-xl">
           <h2 className="text-xl font-semibold text-white mb-4 flex items-center">
             <FaCalendarAlt className="mr-2 text-red-600" />
             Chọn ngày
@@ -226,7 +230,7 @@ export default function ShowtimePage() {
         </div>
 
         {/* Filters */}
-        <div className="mb-8">
+        <div className="mb-8 bg-gray-900/80 border border-gray-800 rounded-2xl p-5 shadow-xl">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
             <h2 className="text-xl font-semibold text-white flex items-center">
               <FaFilter className="mr-2 text-red-600" />
@@ -327,7 +331,7 @@ export default function ShowtimePage() {
                   return (
                     <div
                       key={showtime.id}
-                      className="bg-gray-900 rounded-xl overflow-hidden hover:transform hover:scale-105 transition-all duration-300"
+                      className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden shadow-lg hover:border-red-600/70 hover:-translate-y-1 transition-all duration-300"
                     >
                       {/* Movie Poster & Info */}
                       <div className="relative">
