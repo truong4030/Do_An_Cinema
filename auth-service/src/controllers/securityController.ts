@@ -1,6 +1,5 @@
 import Joi from 'joi';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { NextFunction, Request, Response } from 'express';
 import { Buffer } from 'buffer';
 import { userClient } from '../services/userGrpcClient.js';
@@ -219,13 +218,13 @@ class SecurityController {
         permissions = rolePermissions.map(permission => permission.code);
       }
 
-      const token = jwt.sign({
+      const token = TokenService.signToken({
         userId: userResp.user.id,
         email: userResp.user.email,
         role: 'customer',
         roleId,
         permissions
-      }, (process.env.JWT_SECRET || 'your-secret-key') as string);
+      });
 
       const userInfo = {
         id: userResp.user.id,

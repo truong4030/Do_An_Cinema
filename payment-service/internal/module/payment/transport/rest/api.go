@@ -2,6 +2,7 @@ package rest
 
 import (
 	"crypto/subtle"
+	"github.com/golang-jwt/jwt/v5"
 	"net/http"
 	"os"
 	"strings"
@@ -40,6 +41,34 @@ func NewAPI(i *do.Injector) (*handler, error) {
 	return &handler{
 		paymentBiz: paymentBiz,
 	}, nil
+}
+
+// RequirePaymentActor validates signed user identity at the service boundary.
+func RequirePaymentActor(c *gin.Context) {
+	secret := os.Getenv("JWT_SECRET")
+	raw := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if secret == "" || raw == "" || raw == c.GetHeader("Authorization") {
+		c.AbortWithStatusJSON(401, gin.H{"message": "Authentication required"})
+		return
+	}
+	token, err := jwt.Parse(raw, func(*jwt.Token) (interface{}, error) { return []byte(secret), nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
+	if err != nil || !token.Valid {
+		c.AbortWithStatusJSON(401, gin.H{"message": "Invalid token"})
+		return
+	}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		c.AbortWithStatus(401)
+		return
+	}
+	uid, _ := claims["userId"].(string)
+	role, _ := claims["role"].(string)
+	if uid == "" {
+		c.AbortWithStatus(401)
+		return
+	}
+	c.Request = c.Request.WithContext(business.WithActor(c.Request.Context(), uid, role))
+	c.Next()
 }
 
 func (h *handler) CreatePayment(c *gin.Context) {

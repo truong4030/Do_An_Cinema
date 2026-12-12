@@ -143,6 +143,11 @@ func (h *BookingHandler) GetBookingByID(c echo.Context) error {
 		return response.ErrorWithMessage(c, "Failed to get booking")
 	}
 
+	uid, _ := c.Get("user_id").(string)
+	role, _ := c.Get("userRole").(string)
+	if uid != booking.UserId && role != "admin" && role != "ticket_staff" && role != "manager_staff" {
+		return response.Forbidden(c, "Booking does not belong to you")
+	}
 	return response.SuccessWithMessage(c, "Booking fetched successfully", booking)
 }
 

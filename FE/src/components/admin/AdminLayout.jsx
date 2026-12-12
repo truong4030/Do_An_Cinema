@@ -6,7 +6,6 @@ import {
   FaCouch,
   FaDoorOpen,
   FaFilm,
-  FaHome,
   FaMoneyBillWave,
   FaNewspaper,
   FaRobot,
@@ -62,7 +61,7 @@ export default function AdminLayout({ children }) {
 
   const hasPermission = (permissionCode) => {
     if (!permissionCode) return true
-    return userPermissions.includes(permissionCode)
+    return (permissionCode === "voucher_manage" && adminUser.role === "admin") || userPermissions.includes(permissionCode)
   }
 
   const isItemVisible = (item) => {
@@ -89,6 +88,7 @@ export default function AdminLayout({ children }) {
       icon: FaChartBar,
       permission: 'profile_view',
     },
+    {path:"/admin/vouchers", label:"Quản lý khuyến mãi", icon:FaMoneyBillWave, permission:"voucher_manage"},
     {
       path: '/admin/movies',
       label: 'Quản lý phim',
@@ -236,17 +236,6 @@ export default function AdminLayout({ children }) {
 
           <div className="relative z-40 h-full bg-white">
             <nav className="py-6">
-              <div className="mb-6 px-4">
-                <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  className="flex items-center gap-3 w-full px-4 py-3 text-gray-500 bg-transparent border-none rounded-lg cursor-pointer transition-all duration-150 hover:bg-gray-50 hover:text-gray-900 text-sm font-medium"
-                >
-                  <FaHome size={18} />
-                  <span>Về trang chủ</span>
-                </button>
-              </div>
-
               <div className="px-4 flex flex-col gap-1">
                 {navItems.map((item) => {
                   const IconComponent = item.icon

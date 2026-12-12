@@ -30,6 +30,7 @@ type ServicesConfig struct {
 	MovieService        ServiceEndpoint `mapstructure:"movie_service"`
 	NotificationService ServiceEndpoint `mapstructure:"notification_service"`
 	UserService         ServiceEndpoint `mapstructure:"user_service"`
+	VoucherService      ServiceEndpoint `mapstructure:"voucher_service"`
 	BookingService      ServiceEndpoint `mapstructure:"booking_service"`
 	PaymentService      ServiceEndpoint `mapstructure:"payment_service"`
 	AnalyticsService    ServiceEndpoint `mapstructure:"analytics_service"`

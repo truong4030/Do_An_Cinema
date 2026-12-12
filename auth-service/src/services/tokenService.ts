@@ -1,4 +1,4 @@
-import jwt, { JwtPayload } from 'jsonwebtoken';
+import jwt, { JwtPayload, SignOptions } from 'jsonwebtoken';
 import { PermissionService } from './permissionService.js';
 import { redisClient } from '../config/redis.js';
 
@@ -21,8 +21,16 @@ export interface CachedUserInfo {
 
 export class TokenService {
   private static readonly JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+  private static readonly JWT_EXPIRES_IN: SignOptions['expiresIn'] =
+    (process.env.JWT_EXPIRES_IN || '1h') as SignOptions['expiresIn'];
   private static readonly REDIS_TOKEN_PREFIX = 'auth:token:';
   private static readonly TOKEN_CACHE_TTL = 3600;
+
+  public static signToken(payload: object): string {
+    return jwt.sign(payload, this.JWT_SECRET, {
+      expiresIn: this.JWT_EXPIRES_IN
+    });
+  }
 
   public static async cacheUserInfo(token: string, userInfo: CachedUserInfo): Promise<void> {
     try {

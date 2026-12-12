@@ -6,6 +6,7 @@ export const chatbotService = {
       const response = await apiClient.post('/chatbot/message', {
         message,
         conversation_id: conversationId,
+        booking_id: window.location.pathname.match(/^\/booking\/([^/]+)\/(checkout|payment)$/)?.[1],
       }, {
         timeout: 180000,
       })

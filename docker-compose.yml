@@ -161,6 +161,16 @@ services:
       redis:
         condition: service_started
 
+  voucher-service:
+    build: ./voucher-service
+    environment:
+      DB_DSN: postgres://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   payment-service:
     build:
       context: ./payment-service
@@ -170,6 +180,7 @@ services:
       - "8086:8086"
     environment:
       # Set the SePay API Key here; SePay sends it as "Authorization: Apikey <key>".
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
       - SEPAY_WEBHOOK_TOKEN=${SEPAY_WEBHOOK_TOKEN:-}
       - DB_CONNECTION=postgres
       - DB_HOST=postgres
@@ -274,6 +285,7 @@ services:
     env_file:
       - ./chatbot/.env
     environment:
+      - VOUCHER_SERVICE_URL=http://voucher-service:8090
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
       - DB_HOST=postgres
       - DB_PORT=5432

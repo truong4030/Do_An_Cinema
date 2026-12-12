@@ -6,6 +6,12 @@ server:
   idle_timeout: 120
 
 services:
+  voucher_service:
+    url: "http://localhost:8090"
+    health_check_path: "/health"
+    timeout: 15
+    retries: 0
+    load_balancer: []
   auth_service:
     url: "http://localhost:3001"
     health_check_path: "/api/v1/health"

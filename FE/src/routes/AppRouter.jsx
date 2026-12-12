@@ -1,3 +1,6 @@
+import VouchersPage from '../pages/client/VouchersPage'
+import CheckoutPage from '../pages/client/CheckoutPage'
+import VoucherManagementPage from '../pages/admin/VoucherManagementPage'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AdminLoginPage from '../pages/admin/AdminLoginPage'
 import BoxOfficePage from '../pages/admin/BoxOfficePage'
@@ -134,6 +137,10 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route path="/movies" element={<MoviesPage />} />
       <Route path="/showtimes" element={<ShowtimePage />} />
       <Route path="/news" element={<NewsPage />} />
+      <Route path="/vouchers" element={<VouchersPage />} />
+      <Route path="/my-vouchers" element={<ProtectedRoute><VouchersPage wallet /></ProtectedRoute>} />
+      <Route path="/booking/:bookingId/checkout" element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
+      <Route path="/admin/vouchers" element={<ManagerRoute><VoucherManagementPage /></ManagerRoute>} />
       <Route
         path="/profile"
         element={
