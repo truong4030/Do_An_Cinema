@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import { FaArrowLeft } from 'react-icons/fa'
+import ConcessionPicker from '../../components/concession/ConcessionPicker'
 import AdminLayout from '../../components/admin/AdminLayout'
 import PaymentMethods from '../../components/payment/PaymentMethods'
 import { bookingService } from '../../services/bookingService'
@@ -12,6 +13,7 @@ const BoxOfficePaymentPage = () => {
   const location = useLocation()
 
   const [booking, setBooking] = useState(null)
+  const [cartReady,setCartReady]=useState(false)
   const [payment, setPayment] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -33,16 +35,9 @@ const BoxOfficePaymentPage = () => {
       setBooking(bookingResponse.data)
 
       try {
-        const createPaymentResponse = await apiClient.post('/payments', {
-          booking_id: bookingId,
-          amount: bookingResponse.data.total_amount,
-        })
-        if (createPaymentResponse.data && createPaymentResponse.data.success) {
-          setPayment(createPaymentResponse.data.data)
-        }
-      } catch (paymentErr) {
-        console.error('Error creating payment:', paymentErr)
-      }
+        const existing = await apiClient.get('/payments/booking/'+bookingId)
+        if(existing.data?.success && existing.data.data?.id){setPayment(existing.data.data);setCartReady(true)}
+      }catch{ /* New booking: select concessions before creating payment. */ }
     } catch (err) {
       console.error('Error fetching booking:', err)
       setError('Có lỗi xảy ra khi tải dữ liệu')
@@ -51,6 +46,18 @@ const BoxOfficePaymentPage = () => {
     }
   }
 
+  const finishCart = async order => {
+    try {
+      setError('')
+      const result = await bookingService.getBookingById(bookingId)
+      if(result.code!==200 || !result.data) throw new Error('Không tìm thấy booking')
+      setBooking(result.data)
+      const response = await apiClient.post('/payments',{booking_id:bookingId,amount:result.data.total_amount})
+      if(!response.data?.success || !response.data.data?.id) throw new Error(response.data?.message||'Không tạo được thanh toán')
+      setPayment(response.data.data)
+      setCartReady(true)
+    }catch(e){setError(e.response?.data?.message||e.message)}
+  }
   const handleManualConfirm = async (paymentMethod) => {
     if (!payment) {
       throw new Error('Payment not found')
@@ -68,7 +75,7 @@ const BoxOfficePaymentPage = () => {
   }
 
   const handlePaymentSuccess = () => {
-    const boxOfficeSale = location.state?.boxOfficeSale
+    const boxOfficeSale = location.state?.boxOfficeSale ? {...location.state.boxOfficeSale,booking} : null
     if (boxOfficeSale) {
       navigate('/admin/box-office', {
         replace: true,
@@ -90,7 +97,7 @@ const BoxOfficePaymentPage = () => {
     )
   }
 
-  if (error) {
+  if (error && !booking) {
     return (
       <AdminLayout>
         <div className="flex items-center justify-center h-screen bg-gray-50">
@@ -128,13 +135,15 @@ const BoxOfficePaymentPage = () => {
         </div>
 
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <PaymentMethods
+          {error&&<p role="alert" className="text-red-600 mb-4">{error}</p>}
+          {!cartReady && booking && <ConcessionPicker light bookingId={bookingId} onSaved={finishCart}/>}
+          {cartReady && <PaymentMethods
             booking={booking}
             isBoxOffice={true}
             onManualConfirm={handleManualConfirm}
             onPaymentSuccess={handlePaymentSuccess}
             theme="light"
-          />
+          />}
 
           {booking && (
             <div className="mt-8 bg-white rounded-xl shadow-lg p-6 border border-gray-200">
