@@ -299,47 +299,23 @@ func (b *paymentBiz) VerifyCryptoPayment(ctx context.Context, req *entity.Crypto
 }
 
 func (b *paymentBiz) ConfirmPayment(ctx context.Context, paymentId string, paymentMethod entity.PaymentMethod) error {
-	payment, err := b.repo.GetById(ctx, paymentId)
-	if err != nil {
-		return fmt.Errorf("payment not found: %w", err)
-	}
-
-	bk, err := b.loadCheckout(ctx, b.db, payment.BookingId, false)
-	if err != nil {
-		return err
-	}
-	actor, _ := ctx.Value(actorKey{}).(Actor)
-	if bk.BookingType != "OFFLINE" || (actor.Role != "admin" && actor.Role != "ticket_staff" && actor.Role != "manager_staff") {
-		return fmt.Errorf("manual confirmation is only available at box office")
-	}
-	if payment.Status == entity.PaymentStatusCompleted {
-		return nil
-	}
-
-	if payment.Status != entity.PaymentStatusPending {
-		return fmt.Errorf("cannot confirm payment with status %s", payment.Status)
-	}
-
-	fields := map[string]interface{}{
-		"status":         entity.PaymentStatusCompleted,
-		"payment_method": paymentMethod,
-		"updated_at":     time.Now(),
-	}
-
-	if err = b.repo.UpdatePaymentFields(ctx, b.db, payment.Id, fields); err != nil {
-		return fmt.Errorf("failed to update payment: %w", err)
-	}
-
-	eventData := map[string]interface{}{
-		"payment_id":     payment.Id,
-		"booking_id":     payment.BookingId,
-		"amount":         payment.Amount,
-		"status":         entity.PaymentStatusCompleted,
-		"payment_method": paymentMethod,
-		"timestamp":      time.Now().Unix(),
-	}
-
-	return b.outboxClient.CreateOutboxEvent(ctx, string(entity.EventTypePaymentCompleted), eventData)
+ if paymentMethod != entity.PaymentMethodCash && paymentMethod != entity.PaymentMethodBankTransfer {
+  return fmt.Errorf("invalid box office payment method")
+ }
+ initial, err := b.repo.GetById(ctx, paymentId)
+ if err != nil { return err }
+ return b.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx) error {
+  bk,err:=b.loadCheckout(ctx,tx,initial.BookingId,true)
+  if err!=nil{return err}
+  actor,_:=ctx.Value(actorKey{}).(Actor)
+  if bk.BookingType!="OFFLINE" || (actor.Role!="admin" && actor.Role!="ticket_staff" && actor.Role!="manager_staff"){return fmt.Errorf("manual confirmation is only available at box office")}
+  var p entity.Payment
+  if err=tx.NewSelect().Model(&p).Where("id=?",paymentId).For("UPDATE").Scan(ctx);err!=nil{return err}
+  if p.Status==entity.PaymentStatusCompleted{return nil}
+  if bk.Status!="PENDING" || p.Status!=entity.PaymentStatusPending || absFloat(p.Amount-bk.TotalAmount)>0.01{return fmt.Errorf("booking or payment is no longer valid")}
+  if err=b.repo.UpdatePaymentFields(ctx,tx,p.Id,map[string]interface{}{"status":entity.PaymentStatusCompleted,"payment_method":paymentMethod,"updated_at":time.Now()});err!=nil{return err}
+  return b.saveCompletedEvent(ctx,tx,map[string]interface{}{"payment_id":p.Id,"booking_id":p.BookingId,"amount":p.Amount,"status":entity.PaymentStatusCompleted,"payment_method":paymentMethod,"timestamp":time.Now().Unix()})
+ })
 }
 
 // extractUUIDNoHyphens extracts 32-character UUID without hyphens from content or description
