@@ -90,12 +90,13 @@ type checkoutBooking struct {
 	CheckoutStatus string
 	TotalAmount    float64
 	DiscountAmount float64
+	ConcessionAmount float64
 	CreatedAt      time.Time
 }
 
 func (b *paymentBiz) loadCheckout(ctx context.Context, db bun.IDB, bookingID string, lock bool) (checkoutBooking, error) {
 	var bk checkoutBooking
-	query := "SELECT user_id,booking_type,status,checkout_status,total_amount,discount_amount,created_at FROM bookings WHERE id=?"
+	query := "SELECT user_id,booking_type,status,checkout_status,total_amount,discount_amount,concession_amount,created_at FROM bookings WHERE id=?"
 	if lock {
 		query += " FOR UPDATE"
 	}
@@ -264,8 +265,8 @@ func (b *paymentBiz) VerifyCryptoPayment(ctx context.Context, req *entity.Crypto
 	if err != nil {
 		return err
 	}
-	if bk.DiscountAmount > 0 {
-		return fmt.Errorf("voucher bookings require VND bank transfer")
+	if bk.DiscountAmount > 0 || bk.ConcessionAmount > 0 {
+		return fmt.Errorf("voucher or concession bookings require VND bank transfer")
 	}
 	if bk.Status != "PENDING" || absFloat(bk.TotalAmount-req.AmountVnd) > 0.01 {
 		return fmt.Errorf("invalid booking or amount")
