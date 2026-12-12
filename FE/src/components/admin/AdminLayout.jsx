@@ -61,7 +61,7 @@ export default function AdminLayout({ children }) {
 
   const hasPermission = (permissionCode) => {
     if (!permissionCode) return true
-    return (permissionCode === "voucher_manage" && adminUser.role === "admin") || userPermissions.includes(permissionCode)
+    return (["voucher_manage","concession_manage","concession_fulfill"].includes(permissionCode) && adminUser.role === "admin") || userPermissions.includes(permissionCode)
   }
 
   const isItemVisible = (item) => {
@@ -88,6 +88,8 @@ export default function AdminLayout({ children }) {
       icon: FaChartBar,
       permission: 'profile_view',
     },
+    {path:"/admin/concessions", label:"Quản lý bỏng nước", icon:FaMoneyBillWave, permission:"concession_manage"},
+    {path:"/admin/concession-orders", label:"Giao bỏng nước", icon:FaMoneyBillWave, permission:"concession_fulfill"},
     {path:"/admin/vouchers", label:"Quản lý khuyến mãi", icon:FaMoneyBillWave, permission:"voucher_manage"},
     {
       path: '/admin/movies',
@@ -157,7 +159,7 @@ export default function AdminLayout({ children }) {
     },
     {
       path: '/admin/chatbot-catalog',
-      label: 'Combo/dịch vụ Chatbot',
+      label: 'Dịch vụ Chatbot',
       icon: FaRobot,
       permission: 'news_manage',
     },
