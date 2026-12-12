@@ -14,6 +14,7 @@ type Booking struct {
 	ShowtimeId     string     `bun:"showtime_id,notnull" json:"showtime_id"`
 	OriginalAmount *float64   `bun:"original_amount" json:"original_amount"`
 	DiscountAmount float64    `bun:"discount_amount,notnull,default:0" json:"discount_amount"`
+	ConcessionAmount float64 `bun:"concession_amount,notnull,type:decimal(10,2),default:0" json:"concession_amount"`
 	VoucherCode    *string    `bun:"voucher_code" json:"voucher_code,omitempty"`
 	CheckoutStatus string     `bun:"checkout_status,notnull,default:'LEGACY'" json:"checkout_status"`
 	TotalAmount    float64    `bun:"total_amount,notnull,type:decimal(10,2)" json:"total_amount"`

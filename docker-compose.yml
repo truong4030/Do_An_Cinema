@@ -161,6 +161,16 @@ services:
       redis:
         condition: service_started
 
+  concession-service:
+    build: ./concession-service
+    environment:
+      DB_DSN: postgres://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   voucher-service:
     build: ./voucher-service
     environment:
@@ -286,6 +296,7 @@ services:
       - ./chatbot/.env
     environment:
       - VOUCHER_SERVICE_URL=http://voucher-service:8090
+      - CONCESSION_SERVICE_URL=http://concession-service:8091
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
       - DB_HOST=postgres
       - DB_PORT=5432

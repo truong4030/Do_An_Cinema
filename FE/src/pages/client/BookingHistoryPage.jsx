@@ -1,3 +1,4 @@
+import ConcessionReceipt from '../../components/concession/ConcessionReceipt'
 import { useEffect, useState } from 'react'
 import { FaArrowLeft, FaCalendarAlt, FaClock, FaMapMarkerAlt, FaTicketAlt, FaFilter, FaSearch } from 'react-icons/fa'
 import { useNavigate } from 'react-router-dom'
@@ -252,6 +253,7 @@ export default function BookingHistoryPage() {
                     </div>
                   </div>
                 </div>
+                {booking.status === "CONFIRMED" && <div className="text-white"><ConcessionReceipt bookingId={booking.id}/></div>}
               </div>
             ))
           )}

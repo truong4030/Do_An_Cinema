@@ -1,0 +1,238 @@
+package main
+
+import (
+ "context"
+ "database/sql"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "log"
+ "net/http"
+ "os"
+ "sort"
+ "strings"
+ "time"
+
+ "github.com/golang-jwt/jwt/v5"
+ "github.com/google/uuid"
+ "github.com/uptrace/bun"
+ "github.com/uptrace/bun/dialect/pgdialect"
+ "github.com/uptrace/bun/driver/pgdriver"
+)
+
+type server struct{ db *bun.DB; secret []byte }
+type actor struct{ ID, Role string }
+type product struct {
+ ID string `json:"id"`
+ Name string `json:"name"`
+ Category string `json:"category"`
+ Description string `json:"description"`
+ ImageURL string `json:"image_url" bun:"image_url"`
+ Price int64 `json:"price"`
+ Stock int `json:"stock"`
+ Active bool `json:"active"`
+}
+type item struct {
+ ProductID string `json:"product_id"`
+ Name string `json:"name"`
+ UnitPrice int64 `json:"unit_price"`
+ Quantity int `json:"quantity"`
+}
+type order struct {
+ BookingID string `json:"booking_id"`
+ PickupCode string `json:"pickup_code"`
+ Status string `json:"status"`
+ Total int64 `json:"total"`
+ Items []item `json:"items" bun:"-"`
+}
+type problem struct{ code int; message string }
+func (e problem) Error()string{return e.message}
+func fail(code int,message string)error{return problem{code,message}}
+func output(w http.ResponseWriter,status int,value any){
+ w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");w.WriteHeader(status)
+ _=json.NewEncoder(w).Encode(value)
+}
+func writeErr(w http.ResponseWriter,err error){
+ var p problem
+ if !errors.As(err,&p){if errors.Is(err,sql.ErrNoRows){p=problem{404,"Không tìm thấy dữ liệu"}}else{log.Printf("concession: %v",err);p=problem{500,"Không thể xử lý yêu cầu"}}}
+ output(w,p.code,map[string]any{"code":p.code,"message":p.message})
+}
+func decode(w http.ResponseWriter,r *http.Request,dst any)error{
+ d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,65536));d.DisallowUnknownFields()
+ if err:=d.Decode(dst);err!=nil{return fail(400,"Dữ liệu không hợp lệ")};return nil
+}
+func(s *server)auth(r *http.Request)(actor,error){
+ var a actor
+ raw,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
+ if !ok||raw==""{return a,fail(401,"Vui lòng đăng nhập")}
+ t,err:=jwt.Parse(raw,func(*jwt.Token)(any,error){return s.secret,nil},jwt.WithValidMethods([]string{"HS256"}),jwt.WithExpirationRequired())
+ if err!=nil||!t.Valid{return a,fail(401,"Token không hợp lệ")}
+ claims,ok:=t.Claims.(jwt.MapClaims);if !ok{return a,fail(401,"Token không hợp lệ")}
+ a.ID,_=claims["userId"].(string);if a.ID==""{return a,fail(401,"Token không hợp lệ")}
+ err=s.db.NewRaw("SELECT r.name FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'",a.ID).Scan(r.Context(),&a.Role)
+ if err!=nil{return a,fail(403,"Tài khoản không hoạt động")};return a,nil
+}
+func(s *server)allowed(ctx context.Context,a actor,permission string)bool{
+ if a.Role=="admin"{return true}
+ if a.Role!="manager_staff"&&a.Role!="ticket_staff"{return false}
+ var yes bool
+ return s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code=?)",a.ID,permission).Scan(ctx,&yes)==nil&&yes
+}
+type endpoint func(http.ResponseWriter,*http.Request,actor)(any,error)
+func(s *server)handle(permission string,h endpoint)http.HandlerFunc{
+ return func(w http.ResponseWriter,r *http.Request){
+ var a actor;var err error
+ if permission!="public"{a,err=s.auth(r);if err!=nil{writeErr(w,err);return}}
+ if permission!="public"&&permission!="auth"&&!s.allowed(r.Context(),a,permission){writeErr(w,fail(403,"Không có quyền thực hiện"));return}
+ v,err:=h(w,r,a);if err!=nil{writeErr(w,err);return};output(w,200,map[string]any{"code":200,"data":v})
+ }
+}
+const columns="id,name,category,description,image_url,price,stock,active"
+func(s *server)catalog(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
+ rows:=[]product{};err:=s.db.NewRaw("SELECT "+columns+" FROM concession_products WHERE active AND stock>0 ORDER BY category,name").Scan(r.Context(),&rows);return rows,err
+}
+func(s *server)adminCatalog(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
+ rows:=[]product{};err:=s.db.NewRaw("SELECT "+columns+" FROM concession_products ORDER BY category,name").Scan(r.Context(),&rows);return rows,err
+}
+func validateProduct(p product)error{
+ if strings.TrimSpace(p.Name)==""||len(p.Name)>200||len(p.Description)>2000||len(p.ImageURL)>2000||p.Price<=0||p.Price>10000000{return fail(400,"Thông tin sản phẩm không hợp lệ")}
+ switch p.Category{case "POPCORN","DRINK","COMBO","SNACK":default:return fail(400,"Danh mục không hợp lệ")}
+ if p.ImageURL!=""&&!strings.HasPrefix(p.ImageURL,"https://")&&!strings.HasPrefix(p.ImageURL,"http://"){return fail(400,"URL ảnh không hợp lệ")};return nil
+}
+func(s *server)saveProduct(w http.ResponseWriter,r *http.Request,a actor)(any,error){
+ var p product;if err:=decode(w,r,&p);err!=nil{return nil,err};if err:=validateProduct(p);err!=nil{return nil,err}
+ id:=r.PathValue("id");ctx:=r.Context()
+ err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+ if id==""{
+ if p.Stock<0||p.Stock>1000000{return fail(400,"Tồn kho không hợp lệ")}
+ p.ID=uuid.NewString()
+ if _,err:=tx.ExecContext(ctx,"INSERT INTO concession_products(id,name,category,description,image_url,price,stock,active) VALUES(?,?,?,?,?,?,?,?)",p.ID,p.Name,p.Category,p.Description,p.ImageURL,p.Price,p.Stock,p.Active);err!=nil{return err}
+ if p.Stock>0{_,err:=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,actor_id) VALUES(?,?,'INITIAL',?)",p.ID,p.Stock,a.ID);return err};return nil
+ }
+ p.ID=id
+ res,err:=tx.ExecContext(ctx,"UPDATE concession_products SET name=?,category=?,description=?,image_url=?,price=?,active=?,updated_at=now() WHERE id=?",p.Name,p.Category,p.Description,p.ImageURL,p.Price,p.Active,id);if err!=nil{return err}
+ n,_:=res.RowsAffected();if n!=1{return fail(404,"Sản phẩm không tồn tại")}
+ return tx.NewRaw("SELECT stock FROM concession_products WHERE id=?",id).Scan(ctx,&p.Stock)
+ });return p,err
+}
+func(s *server)adjust(w http.ResponseWriter,r *http.Request,a actor)(any,error){
+ var req struct{Delta int `json:"delta"`;Reason string `json:"reason"`}
+ if err:=decode(w,r,&req);err!=nil{return nil,err}
+ if req.Delta==0||req.Delta < -1000000||req.Delta>1000000||strings.TrimSpace(req.Reason)==""||len(req.Reason)>200{return nil,fail(400,"Nhập số lượng và lý do điều chỉnh")}
+ id:=r.PathValue("id");ctx:=r.Context()
+ err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+ res,err:=tx.ExecContext(ctx,"UPDATE concession_products SET stock=stock+?,updated_at=now() WHERE id=? AND stock+? BETWEEN 0 AND 1000000",req.Delta,id,req.Delta);if err!=nil{return err}
+ n,_:=res.RowsAffected();if n!=1{return fail(409,"Không đủ tồn kho hoặc sản phẩm không tồn tại")}
+ _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,actor_id) VALUES(?,?,?,?)",id,req.Delta,req.Reason,a.ID);return err
+ });return true,err
+}
+func getOrder(ctx context.Context,db bun.IDB,id string)(order,error){
+ o:=order{BookingID:id,Items:[]item{}}
+ err:=db.NewRaw("SELECT booking_id,pickup_code,status,total FROM concession_orders WHERE booking_id=?",id).Scan(ctx,&o)
+ if errors.Is(err,sql.ErrNoRows){return o,nil};if err!=nil{return o,err}
+ err=db.NewRaw("SELECT product_id,name,unit_price,quantity FROM concession_order_items WHERE booking_id=? ORDER BY product_id",id).Scan(ctx,&o.Items)
+ return o,err
+}
+type booking struct{ UserID,Status,BookingType,CheckoutStatus string; CreatedAt time.Time; TicketAmount int64; ConcessionAmount int64 }
+func loadBooking(ctx context.Context,db bun.IDB,id string,lock bool)(booking,error){
+ var b booking
+ q:="SELECT user_id,status,booking_type,checkout_status,created_at,round(coalesce(original_amount,total_amount))::bigint AS ticket_amount,round(concession_amount)::bigint AS concession_amount FROM bookings WHERE id=?"
+ if lock{q+=" FOR UPDATE"}
+ err:=db.NewRaw(q,id).Scan(ctx,&b);return b,err
+}
+func(s *server)readOrder(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
+ b,err:=loadBooking(r.Context(),s.db,r.PathValue("id"),false);if err!=nil{return nil,err};if b.UserID!=a.ID{return nil,fail(403,"Đơn hàng không thuộc tài khoản")}
+ o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if o.Status=="RESERVED"||o.Status=="CANCELLED"{o.PickupCode=""};return o,err
+}
+func(s *server)cart(w http.ResponseWriter,r *http.Request,a actor)(any,error){
+ var req struct{Items []struct{ProductID string `json:"product_id"`;Quantity int `json:"quantity"`} `json:"items"`}
+ if err:=decode(w,r,&req);err!=nil{return nil,err}
+ if len(req.Items)>30{return nil,fail(400,"Quá nhiều sản phẩm")}
+ wanted:=map[string]int{};for _,v:=range req.Items{if v.ProductID==""||v.Quantity<1||v.Quantity>20||wanted[v.ProductID]!=0{return nil,fail(400,"Số lượng không hợp lệ")};wanted[v.ProductID]=v.Quantity}
+ id:=r.PathValue("id");ctx:=r.Context()
+ var result order
+ err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+ b,err:=loadBooking(ctx,tx,id,true);if err!=nil{return err}
+ if b.UserID!=a.ID{return fail(403,"Đơn hàng không thuộc tài khoản")}
+ if b.Status!="PENDING"||time.Since(b.CreatedAt)>=5*time.Minute{return fail(409,"Đơn đặt vé đã hết hạn")}
+ if b.BookingType=="ONLINE"&&b.CheckoutStatus!="PENDING"{return fail(409,"Đơn đã xác nhận")}
+ if b.BookingType=="OFFLINE"&&!s.allowed(ctx,a,"ticket_issue"){return fail(403,"Không có quyền bán tại quầy")}
+ var paid bool
+ if err=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id=?)",id).Scan(ctx,&paid);err!=nil{return err};if paid{return fail(409,"Đơn đã tạo thanh toán")}
+ old,err:=getOrder(ctx,tx,id);if err!=nil{return err}
+ if old.Status!=""&&old.Status!="RESERVED"{return fail(409,"Đơn đồ ăn đã chốt")}
+ previous:=map[string]item{};ids:=map[string]bool{}
+ for _,v:=range old.Items{previous[v.ProductID]=v;ids[v.ProductID]=true};for k:=range wanted{ids[k]=true}
+ keys:=[]string{};for k:=range ids{keys=append(keys,k)};sort.Strings(keys)
+ result=order{BookingID:id,PickupCode:old.PickupCode,Status:"RESERVED",Items:[]item{}}
+ if result.PickupCode==""{result.PickupCode=uuid.NewString()}
+ for _,k:=range keys{
+ var p product;if err=tx.NewRaw("SELECT "+columns+" FROM concession_products WHERE id=? FOR UPDATE",k).Scan(ctx,&p);err!=nil{return err}
+ qty:=wanted[k];oldQty:=previous[k].Quantity;delta:=oldQty-qty
+ if qty>0&&!p.Active{return fail(409,"Sản phẩm đã ngừng bán: "+p.Name)}
+ if p.Stock+delta<0{return fail(409,"Không đủ hàng: "+p.Name)}
+ if delta!=0{
+ if _,err=tx.ExecContext(ctx,"UPDATE concession_products SET stock=stock+?,updated_at=now() WHERE id=?",delta,k);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,booking_id,actor_id) VALUES(?,?,'RESERVE_ADJUST',?,?)",k,delta,id,a.ID);err!=nil{return err}
+ }
+ if qty>0{result.Items=append(result.Items,item{k,p.Name,p.Price,qty});result.Total+=p.Price*int64(qty)}
+ }
+ if result.Total+b.TicketAmount>99999999{return fail(400,"Đơn hàng vượt giới hạn")}
+ if _,err=tx.ExecContext(ctx,"INSERT INTO concession_orders(booking_id,pickup_code,status,total) VALUES(?,?,'RESERVED',?) ON CONFLICT(booking_id) DO UPDATE SET total=EXCLUDED.total,updated_at=now()",id,result.PickupCode,result.Total);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM concession_order_items WHERE booking_id=?",id);err!=nil{return err}
+ for _,v:=range result.Items{if _,err=tx.ExecContext(ctx,"INSERT INTO concession_order_items(booking_id,product_id,name,unit_price,quantity) VALUES(?,?,?,?,?)",id,v.ProductID,v.Name,v.UnitPrice,v.Quantity);err!=nil{return err}}
+ _,err=tx.ExecContext(ctx,"UPDATE bookings SET concession_amount=?,total_amount=coalesce(original_amount,total_amount)+?-discount_amount,updated_at=now() WHERE id=?",result.Total,result.Total,id);return err
+ })
+ result.PickupCode="";return result,err
+}
+func(s *server)reconcile(ctx context.Context)error{
+ return s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+ // All reservation mutations lock booking first, then order, then products.
+ var ids []string
+ if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.status='RESERVED' AND (b.status='CANCELLED' OR EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
+ for _,id:=range ids{
+ var completed bool;if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id=? AND status='COMPLETED')",id).Scan(ctx,&completed);err!=nil{return err}
+ if completed{if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='PAID',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total>0",id);err!=nil{return err};if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total=0",id);err!=nil{return err};continue}
+ o,err:=getOrder(ctx,tx,id);if err!=nil{return err};if o.Status!="RESERVED"{continue}
+ for _,v:=range o.Items{
+ if _,err=tx.ExecContext(ctx,"UPDATE concession_products SET stock=stock+?,updated_at=now() WHERE id=?",v.Quantity,v.ProductID);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,booking_id) VALUES(?,?,'RELEASE',?)",v.ProductID,v.Quantity,id);err!=nil{return err}
+ }
+ if _,err=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=?",id);err!=nil{return err}
+ };return nil
+ })
+}
+func(s *server)orders(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
+ rows:=[]order{};err:=s.db.NewRaw("SELECT booking_id,pickup_code,status,total FROM concession_orders WHERE total>0 ORDER BY created_at DESC LIMIT 200").Scan(r.Context(),&rows)
+ if err!=nil{return nil,err};for i:=range rows{v,err:=getOrder(r.Context(),s.db,rows[i].BookingID);if err!=nil{return nil,err};rows[i]=v};return rows,nil
+}
+func(s *server)fulfill(w http.ResponseWriter,r *http.Request,_ actor)(any,error){
+ var req struct{Code string `json:"code"`;Status string `json:"status"`}
+ if err:=decode(w,r,&req);err!=nil{return nil,err}
+ prev:=map[string]string{"PREPARING":"PAID","READY":"PREPARING","COLLECTED":"READY"}[req.Status]
+ if prev==""||req.Code==""{return nil,fail(400,"Trạng thái hoặc mã không hợp lệ")}
+ res,err:=s.db.ExecContext(r.Context(),"UPDATE concession_orders SET status=?,updated_at=now() WHERE pickup_code=? AND status=? AND total>0 AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=concession_orders.booking_id AND p.status='COMPLETED')",req.Status,req.Code,prev)
+ if err!=nil{return nil,err};n,_:=res.RowsAffected();if n!=1{return nil,fail(409,"Mã không hợp lệ hoặc đơn đã được xử lý")};return true,nil
+}
+func(s *server)report(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
+ type summary struct{Orders int64 `json:"orders"`;Revenue int64 `json:"revenue"`}
+ var v summary;err:=s.db.NewRaw("SELECT count(*) AS orders,coalesce(sum(o.total),0)::bigint AS revenue FROM concession_orders o WHERE o.total>0 AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=o.booking_id AND p.status='COMPLETED')").Scan(r.Context(),&v);return v,err
+}
+func main(){
+ dsn,secret:=os.Getenv("DB_DSN"),os.Getenv("JWT_SECRET");if dsn==""||secret==""{log.Fatal("DB_DSN and JWT_SECRET required")}
+ db:=bun.NewDB(sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(dsn))),pgdialect.New());defer db.Close();s:=&server{db,[]byte(secret)}
+ mux:=http.NewServeMux()
+ mux.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){if err:=db.PingContext(r.Context());err!=nil{writeErr(w,err);return};output(w,200,map[string]string{"status":"ok"})})
+ mux.HandleFunc("GET /api/v1/concessions/catalog",s.handle("public",s.catalog))
+ mux.HandleFunc("GET /api/v1/concessions/bookings/{id}",s.handle("auth",s.readOrder))
+ mux.HandleFunc("PUT /api/v1/concessions/bookings/{id}",s.handle("auth",s.cart))
+ mux.HandleFunc("GET /api/v1/admin/concessions/products",s.handle("concession_manage",s.adminCatalog))
+ mux.HandleFunc("POST /api/v1/admin/concessions/products",s.handle("concession_manage",s.saveProduct))
+ mux.HandleFunc("PUT /api/v1/admin/concessions/products/{id}",s.handle("concession_manage",s.saveProduct))
+ mux.HandleFunc("POST /api/v1/admin/concessions/products/{id}/stock",s.handle("concession_manage",s.adjust))
+ mux.HandleFunc("GET /api/v1/admin/concessions/orders",s.handle("concession_fulfill",s.orders))
+ mux.HandleFunc("POST /api/v1/admin/concessions/fulfill",s.handle("concession_fulfill",s.fulfill))
+ mux.HandleFunc("GET /api/v1/admin/concessions/report",s.handle("concession_manage",s.report))
+ go func(){t:=time.NewTicker(3*time.Second);defer t.Stop();for range t.C{ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second);if err:=s.reconcile(ctx);err!=nil{log.Print(fmt.Errorf("reconcile: %w",err))};cancel()}}()
+ log.Fatal((&http.Server{Addr:":8091",Handler:mux,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:30*time.Second}).ListenAndServe())
+}

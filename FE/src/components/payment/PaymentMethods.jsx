@@ -219,7 +219,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleCryptoPayment = async () => {
-    if (holdExpired || Number(booking?.discount_amount)>0) return
+    if (holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)) return
     if (!walletAddress) {
       showToast('Please connect your wallet first!', 'warning')
       return
@@ -378,8 +378,8 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           Chuyển khoản VND
         </button>
         <button
-          disabled={holdExpired || Number(booking?.discount_amount)>0}
-          title={Number(booking?.discount_amount)>0 ? "Đơn áp dụng voucher chỉ thanh toán VND" : ""}
+          disabled={holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)}
+          title={(Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0) ? "Đơn có voucher hoặc bỏng nước chỉ thanh toán VND" : ""}
           onClick={() => setPaymentMethod('crypto')}
           className={`flex-1 py-3 px-6 rounded-lg font-semibold transition-colors duration-300 flex items-center justify-center gap-2 ${
             paymentMethod === 'crypto'

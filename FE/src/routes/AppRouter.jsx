@@ -1,3 +1,5 @@
+import ConcessionManagementPage from '../pages/admin/ConcessionManagementPage'
+import ConcessionOrdersPage from '../pages/admin/ConcessionOrdersPage'
 import VouchersPage from '../pages/client/VouchersPage'
 import CheckoutPage from '../pages/client/CheckoutPage'
 import VoucherManagementPage from '../pages/admin/VoucherManagementPage'
@@ -140,6 +142,8 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route path="/vouchers" element={<VouchersPage />} />
       <Route path="/my-vouchers" element={<ProtectedRoute><VouchersPage wallet /></ProtectedRoute>} />
       <Route path="/booking/:bookingId/checkout" element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
+      <Route path="/admin/concessions" element={<ManagerRoute><ConcessionManagementPage /></ManagerRoute>} />
+      <Route path="/admin/concession-orders" element={<AdminRoute><ConcessionOrdersPage /></AdminRoute>} />
       <Route path="/admin/vouchers" element={<ManagerRoute><VoucherManagementPage /></ManagerRoute>} />
       <Route
         path="/profile"
