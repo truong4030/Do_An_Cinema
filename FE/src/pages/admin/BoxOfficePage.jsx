@@ -282,7 +282,7 @@ const BoxOfficePage = () => {
                   </div>
                   <div className="flex items-center gap-3 pt-3 border-t-2 border-blue-200">
                     <span className="font-bold text-gray-900 min-w-[120px]">Tổng tiền:</span>
-                    <span className="text-2xl font-bold text-green-600">{formatCurrency(calculateTotal())}</span>
+                    <span className="text-2xl font-bold text-green-600">{formatCurrency(bookingResult?.total_amount ?? calculateTotal())}</span>
                   </div>
                 </div>
               </div>
