@@ -160,7 +160,7 @@ func CancelExpiredOnlineBookings(ctx context.Context, db *bun.DB, cutoff time.Ti
 		Model(&bookings).
 		Column("id").
 		Where("status = ?", models.BookingStatusPending).
-		Where("booking_type = ?", models.BookingTypeOnline).
+		Where("(booking_type = ? OR (booking_type = ? AND EXISTS(SELECT 1 FROM concession_orders co WHERE co.booking_id = b.id)))", models.BookingTypeOnline, models.BookingTypeOffline).
 		Where("created_at <= ?", cutoff).
 		For("UPDATE SKIP LOCKED").
 		Scan(ctx)
