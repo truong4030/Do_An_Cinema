@@ -63,7 +63,7 @@ func DropVoucherTables(ctx context.Context, db *bun.DB) error {
 
 // Add the permission without granting it to existing staff automatically.
 func SeedVoucherPermission(ctx context.Context, db *bun.DB) error {
-	_, err := db.ExecContext(ctx, "INSERT INTO permissions(id,name,code,description) VALUES(?,?,?,?) ON CONFLICT(code) DO NOTHING", uuid.NewString(), "Voucher management", "voucher_manage", "Manage cinema vouchers")
+	_, err := db.ExecContext(ctx, "INSERT INTO permissions(id,name,code,description) VALUES(?,?,?,?) ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description", uuid.NewString(), "Quản lý khuyến mãi", "voucher_manage", "Quản lý voucher và chương trình khuyến mãi")
 	if err != nil {
 		return err
 	}

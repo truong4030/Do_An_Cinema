@@ -106,6 +106,10 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		}
 	}
 
+	if err := datastore.SeedVoucherPermission(ctx, db); err != nil {
+		return fmt.Errorf("failed to seed voucher permission: %w", err)
+	}
+
 	fmt.Println("All tables created successfully!")
 	return nil
 }
