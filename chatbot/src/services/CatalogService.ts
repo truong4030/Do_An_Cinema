@@ -71,8 +71,8 @@ export class CatalogService {
         const price = typeof values.price === 'number' ? values.price : Number.NaN
         const isActive = values.is_active
 
-        if (itemType !== 'combo' && itemType !== 'service') {
-            throw new CatalogValidationError('Loại mặt hàng không hợp lệ')
+        if (itemType !== 'service') {
+            throw new CatalogValidationError('Combo và bỏng nước được quản lý tại Concession Service')
         }
         if (!name || name.length > 120) {
             throw new CatalogValidationError('Tên phải có từ 1 đến 120 ký tự')
