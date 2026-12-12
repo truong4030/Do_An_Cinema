@@ -142,7 +142,7 @@ func loadBooking(ctx context.Context,db bun.IDB,id string,lock bool)(booking,err
 }
 func(s *server)readOrder(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
  b,err:=loadBooking(r.Context(),s.db,r.PathValue("id"),false);if err!=nil{return nil,err};if b.UserID!=a.ID{return nil,fail(403,"Đơn hàng không thuộc tài khoản")}
- o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if o.Status=="RESERVED"{o.PickupCode=""};return o,err
+ o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if o.Status=="RESERVED"||o.Status=="CANCELLED"{o.PickupCode=""};return o,err
 }
 func(s *server)cart(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  var req struct{Items []struct{ProductID string `json:"product_id"`;Quantity int `json:"quantity"`} `json:"items"`}
