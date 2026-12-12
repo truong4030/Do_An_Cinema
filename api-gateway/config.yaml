@@ -6,6 +6,12 @@ server:
   idle_timeout: 120
 
 services:
+  concession_service:
+    url: "http://localhost:8091"
+    health_check_path: "/health"
+    timeout: 15
+    retries: 0
+    load_balancer: []
   voucher_service:
     url: "http://localhost:8090"
     health_check_path: "/health"
@@ -77,6 +83,7 @@ auth:
   jwt_secret: "${JWT_SECRET:cinema-jwt-secret-key-2024}"
   token_expiration: 3600
   public_paths:
+    - "/api/v1/concessions/catalog"
     # Auth service endpoints
     - "/api/v1/auth/login"
     - "/api/v1/auth/login/verify-otp"
