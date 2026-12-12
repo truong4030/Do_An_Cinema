@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FaCheckCircle, FaTicketAlt, FaEnvelope, FaHome } from 'react-icons/fa'
+import ConcessionReceipt from '../../components/concession/ConcessionReceipt'
 import Header from '../../components/Header'
 import { bookingService } from '../../services/bookingService'
 
@@ -108,6 +109,7 @@ const BookingSuccessPage = () => {
           )}
         </div>
 
+        {booking && <div className="text-white mb-6"><ConcessionReceipt bookingId={bookingId}/></div>}
         {/* Email Notification */}
         <div className="bg-blue-900/30 border border-blue-500/50 rounded-lg p-6 mb-6">
           <div className="flex items-start gap-4">
