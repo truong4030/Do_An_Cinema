@@ -62,6 +62,7 @@ type booking struct {
 	OriginalAmount int64     `json:"original_amount"`
 	DiscountAmount int64     `json:"discount_amount"`
 	TotalAmount    int64     `json:"total_amount"`
+	ConcessionAmount int64 `json:"concession_amount"`
 	VoucherCode    string    `json:"voucher_code"`
 	ExpiresAt      time.Time `json:"expires_at"`
 	MovieTitle     string    `json:"movie_title"`
@@ -242,7 +243,7 @@ func discount(v voucher, amount int64, tickets int, newCustomer bool, now time.T
 }
 func (s *server) loadBooking(ctx context.Context, db bun.IDB, id, uid string, lock bool) (booking, error) {
 	var b booking
-	query := "SELECT b.id,b.user_id,b.status,b.booking_type,b.checkout_status,round(coalesce(b.original_amount,b.total_amount))::bigint AS original_amount,round(b.discount_amount)::bigint AS discount_amount,round(b.total_amount)::bigint AS total_amount,coalesce(b.voucher_code,'') AS voucher_code,b.created_at+interval '5 minutes' AS expires_at,m.title AS movie_title,coalesce(m.poster_url,'') AS poster_url,st.start_time,r.room_number,u.name AS customer_name,u.email FROM bookings b JOIN showtimes st ON st.id=b.showtime_id JOIN movies m ON m.id=st.movie_id JOIN rooms r ON r.id=st.room_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?"
+	query := "SELECT b.id,b.user_id,b.status,b.booking_type,b.checkout_status,round(coalesce(b.original_amount,b.total_amount))::bigint AS original_amount,round(b.discount_amount)::bigint AS discount_amount,round(b.total_amount)::bigint AS total_amount,round(b.concession_amount)::bigint AS concession_amount,coalesce(b.voucher_code,'') AS voucher_code,b.created_at+interval '5 minutes' AS expires_at,m.title AS movie_title,coalesce(m.poster_url,'') AS poster_url,st.start_time,r.room_number,u.name AS customer_name,u.email FROM bookings b JOIN showtimes st ON st.id=b.showtime_id JOIN movies m ON m.id=st.movie_id JOIN rooms r ON r.id=st.room_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?"
 	if lock {
 		query += " FOR UPDATE OF b"
 	}
@@ -350,7 +351,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, a actor) (any, 
 				return err
 			}
 		}
-		b.TotalAmount = b.OriginalAmount - b.DiscountAmount
+		b.TotalAmount = b.OriginalAmount - b.DiscountAmount + b.ConcessionAmount
 		b.CheckoutStatus = "CONFIRMED"
 		_, err = tx.ExecContext(ctx, "UPDATE bookings SET original_amount=?,discount_amount=?,total_amount=?,voucher_code=?,checkout_status='CONFIRMED',updated_at=now() WHERE id=?", b.OriginalAmount, b.DiscountAmount, b.TotalAmount, b.VoucherCode, b.ID)
 		return err
