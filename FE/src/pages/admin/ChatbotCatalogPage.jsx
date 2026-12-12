@@ -4,7 +4,7 @@ import AdminLayout from '../../components/admin/AdminLayout'
 import { chatbotService } from '../../services/chatbotApi'
 
 const emptyItem = () => ({
-  item_type: 'combo',
+  item_type: 'service',
   name: '',
   description: '',
   price: '0',
@@ -111,7 +111,7 @@ export default function ChatbotCatalogPage() {
               <FaRobot className="text-xl" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">Combo và dịch vụ cho Chatbot</h1>
+              <h1 className="text-2xl font-bold text-gray-900">Thông tin dịch vụ cho Chatbot</h1>
               <p className="text-gray-600">
                 Thông tin đang hoạt động sẽ được chatbot đọc trực tiếp khi khách hỏi.
               </p>
@@ -132,7 +132,7 @@ export default function ChatbotCatalogPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4 rounded-xl bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-gray-900">
-            {editingId ? 'Chỉnh sửa mặt hàng' : 'Thêm combo hoặc dịch vụ'}
+            {editingId ? 'Chỉnh sửa mặt hàng' : 'Thêm dịch vụ'}
           </h2>
           <div className="grid gap-4 md:grid-cols-2">
             <div>
@@ -145,7 +145,6 @@ export default function ChatbotCatalogPage() {
                 onChange={(event) => setForm({ ...form, item_type: event.target.value })}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2"
               >
-                <option value="combo">Combo bắp nước</option>
                 <option value="service">Dịch vụ tại rạp</option>
               </select>
             </div>
@@ -198,7 +197,7 @@ export default function ChatbotCatalogPage() {
               value={form.description}
               onChange={(event) => setForm({ ...form, description: event.target.value })}
               className="w-full rounded-lg border border-gray-300 px-3 py-2"
-              placeholder="Ví dụ: gồm 1 bắp lớn và 2 nước ngọt"
+              placeholder="Ví dụ: gửi xe tại rạp"
             />
           </div>
           <div className="flex gap-3">
@@ -229,7 +228,7 @@ export default function ChatbotCatalogPage() {
           {loading ? (
             <p className="p-6 text-gray-500">Đang tải danh mục...</p>
           ) : items.length === 0 ? (
-            <p className="p-6 text-gray-500">Chưa có combo hoặc dịch vụ nào.</p>
+            <p className="p-6 text-gray-500">Chưa có dịch vụ nào.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200">
