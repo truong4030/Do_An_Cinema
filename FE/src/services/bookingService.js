@@ -40,7 +40,7 @@ export const bookingService = {
     }
   },
 
-  searchTickets: async (bookingId = '', showtimeId = '') => {
+  searchTickets: async (bookingId = '', showtimeId = '', ticketId = '') => {
     try {
       const params = new URLSearchParams()
 
@@ -51,6 +51,7 @@ export const bookingService = {
         params.append('showtime_id', showtimeId)
       }
 
+      if (ticketId) params.append('ticket_id', ticketId)
       const response = await apiClient.get(`/tickets/search?${params.toString()}`)
       return response.data
     } catch (error) {
