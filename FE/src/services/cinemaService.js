@@ -2,7 +2,16 @@ import apiClient from './apiClient'
 
 const base='/admin/cinemas'
 const path=id=>base+'/'+encodeURIComponent(id)
+const workspace=id=>base+'/workspaces/'+encodeURIComponent(id)
+const roomPath=(id,room)=>workspace(id)+'/rooms/'+encodeURIComponent(room)
 export const cinemaService={
+ workspaces:async()=> (await apiClient.get(base+'/workspaces')).data.data,
+ workspace:async id=> (await apiClient.get(workspace(id))).data.data,
+ createRoom:async(id,data)=> (await apiClient.post(workspace(id)+'/rooms',data)).data.data,
+ seats:async(id,room)=> (await apiClient.get(roomPath(id,room)+'/seats')).data.data,
+ seatStatus:async(id,room,seat,status)=> (await apiClient.patch(roomPath(id,room)+'/seats/'+encodeURIComponent(seat),{status})).data.data,
+ createShowtime:async(id,data)=> (await apiClient.post(workspace(id)+'/showtimes',data)).data.data,
+ removeShowtime:async(id,showtime)=> (await apiClient.delete(workspace(id)+'/showtimes/'+encodeURIComponent(showtime))).data.data,
  listPublic:async()=> (await apiClient.get('/cinemas')).data.data,
  list:async()=> (await apiClient.get(base)).data.data,
  detail:async id=> (await apiClient.get(path(id))).data.data,
