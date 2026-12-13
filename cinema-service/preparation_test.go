@@ -22,6 +22,8 @@ func TestPreparationRoutesRequireAuth(t *testing.T){
  }
  w:=httptest.NewRecorder();s.routes().ServeHTTP(w,httptest.NewRequest("POST",path+"/reopen",nil))
  if w.Code!=401{t.Fatalf("reopen got %d",w.Code)}
+ w=httptest.NewRecorder();s.routes().ServeHTTP(w,httptest.NewRequest("POST",path+"/promote",nil))
+ if w.Code!=401{t.Fatalf("promote got %d",w.Code)}
 }
 func TestPublicScheduleRejectsMalformedInput(t *testing.T){
  s:=&server{}
