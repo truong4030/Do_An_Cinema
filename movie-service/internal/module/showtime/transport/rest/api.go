@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"movie-service/internal/module/showtime/business"
+ roomBusiness "movie-service/internal/module/room/business"
 	"movie-service/internal/module/showtime/entity"
 	"movie-service/internal/pkg/response"
 
@@ -144,7 +145,8 @@ func (h *handler) CreateShowtime(c *gin.Context) {
 			return
 		}
 
-		response.ErrorWithMessage(c, "Failed to create showtime")
+		if errors.Is(err,roomBusiness.ErrRoomLayoutIncomplete){response.BadRequest(c,err.Error());return}
+ response.ErrorWithMessage(c, "Failed to create showtime")
 		return
 	}
 
@@ -183,7 +185,8 @@ func (h *handler) UpdateShowtime(c *gin.Context) {
 			return
 		}
 
-		response.ErrorWithMessage(c, "Failed to update showtime")
+		if errors.Is(err,roomBusiness.ErrRoomLayoutIncomplete){response.BadRequest(c,err.Error());return}
+ response.ErrorWithMessage(c, "Failed to update showtime")
 		return
 	}
 
