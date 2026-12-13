@@ -21,6 +21,7 @@ export default function BranchWorkspacePage(){
  const navigate=useNavigate()
  const [branches,setBranches]=useState([]),[listLoading,setListLoading]=useState(true)
  const [detail,setDetail]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState('')
+ const [preparation,setPreparation]=useState(null),[preparationError,setPreparationError]=useState('')
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[refresh,setRefresh]=useState(0)
  const [room,setRoom]=useState(defaultRoom),[custom,setCustom]=useState(false),[schedule,setSchedule]=useState(defaultSchedule)
  const [chosenRoom,setChosenRoom]=useState(''),[seatState,setSeatState]=useState(null),[seatID,setSeatID]=useState(''),[seatStatus,setSeatStatus]=useState('AVAILABLE')
@@ -52,8 +53,17 @@ export default function BranchWorkspacePage(){
  const data=detail?.branch.id===branchId?detail:null
  const seats=seatState?.branchId===branchId&&seatState?.roomId===chosenRoom?seatState.seats:null
  const draft=data?.branch.status==='DRAFT'
- const canRooms=draft&&data.access.manage_rooms
- const canSchedules=draft&&data.access.manage_showtimes
+ const canReview=draft&&(data.access.manage_rooms||data.access.manage_showtimes)
+ useEffect(()=>{
+  setPreparation(null);setPreparationError('')
+  if(!canReview||!branchId)return
+  let live=true
+  cinemaService.preparation(branchId).then(p=>{if(live)setPreparation({branchId,...p})}).catch(e=>{if(live)setPreparationError(errorText(e))})
+  return()=>{live=false}
+ },[branchId,refresh,canReview])
+ const prep=preparation?.branchId===branchId?preparation:null
+ const canRooms=draft&&data.access.manage_rooms&&prep&&!prep.prepared
+ const canSchedules=draft&&data.access.manage_showtimes&&prep&&!prep.prepared
  const preview=buildSeatPreview(room.room_type,room.capacity)
  const mutate=async(fn,msg)=>{
   setBusy(true);setError('');setNotice('')
@@ -87,6 +97,20 @@ export default function BranchWorkspacePage(){
   {(listLoading||loading)&&<p>Đang tải dữ liệu chi nhánh…</p>}
   {!listLoading&&!branches.length&&<p>Không có chi nhánh được phân công hoặc bạn chưa có quyền thiết lập.</p>}
   {data&&<>
+   {canReview&&<section className={panel}>
+    <h2 className="font-bold text-lg">Xác nhận cấu hình chuẩn bị vận hành</h2>
+    <p className="text-sm text-gray-600">Xác nhận sẽ giữ nguyên ID phòng, ghế và lịch chiếu, khóa chỉnh sửa cấu hình. Rạp vẫn DRAFT, chưa mở bán vé. Quản trị viên có thể mở lại cấu hình để chỉnh sửa.</p>
+    {preparationError&&<p role="alert" className="text-red-700">{preparationError}</p>}
+    {!prep&&!preparationError&&<p>Đang kiểm tra điều kiện…</p>}
+    {prep&&<>
+     <p className="font-semibold">{prep.prepared?'Đã xác nhận chuẩn bị – chưa mở bán':'Chưa xác nhận chuẩn bị'}</p>
+     {prep.prepared_at&&<p className="text-sm">Xác nhận lúc: {vnTime(prep.prepared_at)}</p>}
+     <p>{prep.rooms} phòng · {prep.seats} ghế · {prep.future_showtimes} suất tương lai · {prep.staff} nhân viên · {prep.enabled_products} sản phẩm có hàng</p>
+     {!!prep.blockers.length&&<div className="bg-red-50 p-3 rounded text-red-700"><b>Điều kiện chưa đạt</b><ul className="list-disc pl-5">{prep.blockers.map(x=><li key={x}>{x}</li>)}</ul></div>}
+     {!!prep.warnings.length&&<div className="bg-amber-50 p-3 rounded text-amber-800"><b>Lưu ý trước mở bán</b><ul className="list-disc pl-5">{prep.warnings.map(x=><li key={x}>{x}</li>)}</ul></div>}
+     {prep.can_manage&&(prep.prepared?<button type="button" className={action} disabled={busy||loading} onClick={()=>{if(window.confirm('Mở lại cấu hình để chỉnh sửa?'))mutate(()=>cinemaService.reopen(branchId),'Đã mở lại cấu hình; rạp vẫn chưa mở bán.')}}>Mở lại cấu hình</button>:<button type="button" className={action} disabled={busy||loading||!prep.can_prepare} onClick={()=>{if(window.confirm('Xác nhận và khóa cấu hình? Không mở bán vé.'))mutate(()=>cinemaService.prepare(branchId),'Đã xác nhận chuẩn bị; chưa mở bán vé.')}}>Xác nhận chuẩn bị</button>)}
+    </>}
+   </section>}
    {data.access.manage_inventory&&<BranchInventory key={branchId} branch={data.branch}/>}
    <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><b>{data.branch.code} – {data.branch.name}</b><p>{draft?'Phòng và ghế có ID riêng, được lưu trong không gian chuẩn bị. Lịch nháp chưa thể bán vé; các nghiệp vụ hiện tại vẫn chỉ dành cho HQ001.':'HQ001 đang mở bán. Tại đây chỉ xem thông tin phòng/ghế; sử dụng các trang nghiệp vụ HQ001 để chỉnh sửa.'}</p><p className="text-sm mt-2">Quyền hiện hành: {data.access.manage_rooms?'Quản lý phòng, ghế. ':''}{data.access.manage_showtimes?'Quản lý lịch chiếu.':''}</p></section>
    {!draft&&<div className={panel}>{data.access.manage_rooms&&<><Link className="text-blue-700 underline mr-4" to="/admin/rooms">Phòng chiếu HQ001</Link><Link className="text-blue-700 underline mr-4" to="/admin/seats">Ghế ngồi HQ001</Link></>}{data.access.manage_showtimes&&<Link className="text-blue-700 underline" to="/admin/showtimes">Lịch chiếu HQ001</Link>}</div>}
