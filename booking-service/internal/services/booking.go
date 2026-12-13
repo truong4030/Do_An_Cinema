@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+ "math"
+ "sort"
+ "strconv"
 	"strings"
 	"time"
 
@@ -127,6 +130,8 @@ func (s *BookingService) GetUserBookings(ctx context.Context, userId string, pag
 		return nil, 0, fmt.Errorf("failed to get bookings: %w", err)
 	}
 
+	total,err=datastore.GetTotalBookingsByUserId(ctx,s.roDb,userId)
+ if err!=nil{return nil,0,err}
 	enrichedBookings, err := s.enrichBookingsWithShowtimeData(ctx, bookings)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to enrich bookings: %w", err)
@@ -135,47 +140,28 @@ func (s *BookingService) GetUserBookings(ctx context.Context, userId string, pag
 	return enrichedBookings, total, nil
 }
 
-func (s *BookingService) enrichBookingsWithShowtimeData(ctx context.Context, bookings []*models.Booking) ([]*types.BookingHistory, error) {
-	showtimeIds := make([]string, 0, len(bookings))
-	for _, booking := range bookings {
-		showtimeIds = append(showtimeIds, booking.ShowtimeId)
-	}
-
-	showtimes, err := s.movieClient.GetShowtimes(ctx, showtimeIds)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get showtime data: %w", err)
-	}
-
-	showtimeMap := make(map[string]*pb.ShowtimeData)
-	for _, showtime := range showtimes {
-		showtimeMap[showtime.Id] = showtime
-	}
-
-	bookingHistories := make([]*types.BookingHistory, 0, len(bookings))
-	for _, booking := range bookings {
-		history := &types.BookingHistory{
-			Id:          booking.Id,
-			UserId:      booking.UserId,
-			ShowtimeId:  booking.ShowtimeId,
-			TotalAmount: booking.TotalAmount,
-			Status:      string(booking.Status),
-			StaffId:     booking.StaffId,
-			BookingType: string(booking.BookingType),
-			CreatedAt:   booking.CreatedAt,
-			UpdatedAt:   booking.UpdatedAt,
-		}
-
-		if showtime, exists := showtimeMap[booking.ShowtimeId]; exists {
-			history.MovieTitle = showtime.MovieTitle
-			history.ShowtimeDate = showtime.ShowtimeDate
-			history.ShowtimeTime = showtime.ShowtimeTime
-			history.SeatNumbers = strings.Join(showtime.SeatNumbers, ", ")
-		}
-
-		bookingHistories = append(bookingHistories, history)
-	}
-
-	return bookingHistories, nil
+func (s *BookingService) enrichBookingsWithShowtimeData(ctx context.Context,bookings []*models.Booking)([]*types.BookingHistory,error){
+ histories:=make([]*types.BookingHistory,0,len(bookings))
+ if len(bookings)==0{return histories,nil}
+ ids:=make([]string,0,len(bookings))
+ for _,b:=range bookings{ids=append(ids,b.Id)}
+ var rows []struct{
+  ID,BranchID,BranchName,BranchCode,BranchAddress,MovieTitle,ShowtimeDate,ShowtimeTime,SeatNumbers string
+ }
+ err:=s.db.NewRaw(`SELECT b.id,c.id AS branch_id,c.name AS branch_name,c.code AS branch_code,c.address AS branch_address,m.title AS movie_title,
+ to_char(st.start_time AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD') AS showtime_date,
+ to_char(st.start_time AT TIME ZONE 'Asia/Ho_Chi_Minh','HH24:MI:SS') AS showtime_time,
+ coalesce((SELECT string_agg(bs.seat_number,', ' ORDER BY bs.seat_number) FROM booking_seats bs WHERE bs.booking_id=b.id),
+ (SELECT string_agg(s.row_number||s.seat_number,', ' ORDER BY s.row_number,s.seat_number) FROM tickets t JOIN seats s ON s.id=t.seat_id WHERE t.booking_id=b.id),'') AS seat_numbers
+ FROM bookings b JOIN cinema_booking_branches x ON x.booking_id=b.id JOIN cinema_branches c ON c.id=x.branch_id
+ JOIN showtimes st ON st.id=b.showtime_id JOIN movies m ON m.id=st.movie_id WHERE b.id IN (?)`,bun.In(ids)).Scan(ctx,&rows)
+ if err!=nil{return nil,err}
+ for _,b:=range bookings{
+  h:=&types.BookingHistory{Id:b.Id,UserId:b.UserId,ShowtimeId:b.ShowtimeId,TotalAmount:b.TotalAmount,Status:string(b.Status),StaffId:b.StaffId,BookingType:string(b.BookingType),CreatedAt:b.CreatedAt,UpdatedAt:b.UpdatedAt}
+  for _,r:=range rows{if r.ID==b.Id{h.BranchID=r.BranchID;h.BranchName=r.BranchName;h.BranchCode=r.BranchCode;h.BranchAddress=r.BranchAddress;h.MovieTitle=r.MovieTitle;h.ShowtimeDate=r.ShowtimeDate;h.ShowtimeTime=r.ShowtimeTime;h.SeatNumbers=r.SeatNumbers;break}}
+  histories=append(histories,h)
+ }
+ return histories,nil
 }
 
 func (s *BookingService) isValidStatus(status string) bool {
@@ -189,207 +175,116 @@ func (s *BookingService) isValidStatus(status string) bool {
 	}
 }
 
-func (s *BookingService) checkSeatAvailability(ctx context.Context, showtimeId string, seatIds []string, userId string) error {
-	for _, seatId := range seatIds {
-		concurrentLockKey := fmt.Sprintf("seat:concurrent_lock:%s:%s", showtimeId, seatId)
-		lockValue, err := s.redisClient.Get(ctx, concurrentLockKey).Result()
-		if err != nil && !errors.Is(err, redis.Nil) {
-			return err
-		}
-		if lockValue != "" && lockValue != userId {
-			return ErrSeatAlreadyLocked
-		}
-
-		seatLockKey := fmt.Sprintf("seat_lock:%s:%s", showtimeId, seatId)
-		exists, err := s.redisClient.Exists(ctx, seatLockKey).Result()
-		if err != nil {
-			return err
-		}
-		if exists > 0 {
-			return ErrSeatAlreadyBooked
-		}
-	}
-
-	bookedSeats, err := datastore.GetBookedSeatsForShowtime(ctx, s.roDb, showtimeId)
-	if err != nil {
-		return fmt.Errorf("failed to check booked seats: %w", err)
-	}
-
-	for _, seatId := range seatIds {
-		if _, alreadyBooked := bookedSeats[seatId]; alreadyBooked {
-			return ErrSeatAlreadyBooked
-		}
-	}
-
-	return nil
+func (s *BookingService) checkSeatAvailability(ctx context.Context,showtimeID string,seatIDs []string,_ string)error{
+ // Redis is a fast precheck only. The transaction repeats the durable check
+ // after row-locking every requested seat in deterministic order.
+ for _,id:=range seatIDs{
+  key:=fmt.Sprintf("seat:concurrent_lock:%s:%s",showtimeID,id)
+  if n,err:=s.redisClient.Exists(ctx,key).Result();err!=nil{return err}else if n>0{return ErrSeatAlreadyLocked}
+ }
+ return checkDurableSeatClaims(ctx,s.db,showtimeID,seatIDs)
+}
+func checkDurableSeatClaims(ctx context.Context,db bun.IDB,showtimeID string,seatIDs []string)error{
+ booked,err:=datastore.GetBookedSeatsForShowtime(ctx,db,showtimeID);if err!=nil{return err}
+ for _,id:=range seatIDs{if _,ok:=booked[id];ok{return ErrSeatAlreadyBooked}}
+ return nil
+}
+func applyScope(b *models.Booking,scope bookingScope){
+ b.BranchID=scope.BranchID;b.BranchName=scope.BranchName;b.BranchCode=scope.BranchCode;b.BranchAddress=scope.BranchAddress
 }
 
-func (s *BookingService) CreateBooking(ctx context.Context, userId string, showtimeId string, seatIds []string, totalAmount int, bookingType models.BookingType) (*models.Booking, error) {
-	if bookingType != models.BookingTypeOnline && bookingType != models.BookingTypeOffline {
-		return nil, ErrInvalidBookingData
-	}
-	if len(seatIds) == 0 || len(seatIds) > 10 {
-		return nil, ErrInvalidBookingData
-	}
-	seen := map[string]bool{}
-	for _, id := range seatIds {
-		if seen[id] {
-			return nil, ErrInvalidBookingData
-		}
-		seen[id] = true
-	}
-	// Reject a seat from another room before acquiring Redis locks.
- if err:=validateBookingScope(ctx,s.db,showtimeId,seatIds);err!=nil{return nil,err}
-	if err := s.checkSeatAvailability(ctx, showtimeId, seatIds, userId); err != nil {
-		return nil, err
-	}
-
-	lockDuration := 5 * time.Minute
-	lockedKeys, err := s.acquireDistributedSeatLocks(ctx, showtimeId, seatIds, userId, lockDuration)
-	if err != nil {
-		return nil, err
-	}
-
-	committed := false
-	defer func() {
-		if !committed {
-			s.releaseDistributedSeatLocks(ctx, lockedKeys)
-		}
-	}()
-	seatsWithPrice, err := s.movieClient.GetSeatsWithPrice(ctx, showtimeId, seatIds)
-	if err != nil {
-		return nil, fmt.Errorf("failed to validate seat prices: %w", err)
-	}
-
-	if len(seatsWithPrice.Data) != len(seatIds) {
-		return nil, ErrInvalidBookingData
-	}
-	for _, seat := range seatsWithPrice.Data {
-        if !seen[seat.SeatId]{return nil,ErrInvalidBookingData}
-        delete(seen,seat.SeatId)
-		if !seat.Available {
-			return nil, fmt.Errorf("seat %s (%s) is not available", seat.SeatNumber, seat.SeatId)
-		}
-	}
-
-	expectedTotal := seatsWithPrice.TotalAmount
-
-	if bookingType == models.BookingTypeOnline {
-		clientTotal := float64(totalAmount)
-		if clientTotal < expectedTotal-0.01 || clientTotal > expectedTotal+0.01 {
-			return nil, fmt.Errorf("invalid total amount: expected %.2f, got %.2f", expectedTotal, clientTotal)
-		}
-	}
-
-	checkoutStatus := "PENDING"
-	if bookingType == models.BookingTypeOffline {
-		checkoutStatus = "CONFIRMED"
-	}
-	booking := &models.Booking{
-		Id:             uuid.New().String(),
-		UserId:         userId,
-		ShowtimeId:     showtimeId,
-		TotalAmount:    expectedTotal,
-		OriginalAmount: &expectedTotal,
-		CheckoutStatus: checkoutStatus,
-		Status:         models.BookingStatusPending,
-		BookingType:    bookingType,
-	}
-
-	eventData := &models.BookingEventData{
-		BookingId:   booking.Id,
-		UserId:      booking.UserId,
-		ShowtimeId:  booking.ShowtimeId,
-		SeatIds:     seatIds,
-		TotalAmount: booking.TotalAmount,
-		Status:      booking.Status,
-	}
-
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		// Repeat the scope check on the primary in the same transaction as the booking.
-        // Hold row locks until the booking and its seat snapshots have been saved.
-        if err:=validateBookingScope(ctx,tx,showtimeId,seatIds);err!=nil{return err}
-		if err := datastore.CreateBooking(ctx, tx, booking); err != nil {
-			return err
-		}
-		for _, seat := range seatsWithPrice.Data {
-			result, err := tx.ExecContext(ctx, "INSERT INTO booking_seats(booking_id,seat_id,seat_number,price) SELECT ?,id,row_number || seat_number,? FROM seats WHERE id=?", booking.Id, seat.Price, seat.SeatId)
-            if err != nil {return err}
-            n,err:=result.RowsAffected()
-            if err!=nil{return err}
-            if n!=1{return ErrInvalidBookingData}
-		}
-		return datastore.CreateOutboxEvent(ctx, tx, models.EventTypeBookingCreated, eventData)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	committed = true
-
-	return booking, nil
+func (s *BookingService) CreateBooking(ctx context.Context,userID,showtimeID string,seatIDs []string,totalAmount int,bookingType models.BookingType)(*models.Booking,error){
+ if bookingType!=models.BookingTypeOnline&&bookingType!=models.BookingTypeOffline{return nil,ErrInvalidBookingData}
+ if len(seatIDs)<1||len(seatIDs)>10{return nil,ErrInvalidBookingData}
+ seen:=map[string]bool{}
+ for _,id:=range seatIDs{if id==""||seen[id]{return nil,ErrInvalidBookingData};seen[id]=true}
+ scope,err:=readSellableScope(ctx,s.db,showtimeID);if err!=nil{return nil,err}
+ staff:=bookingType==models.BookingTypeOffline
+ permission:="booking_create";if staff{permission="ticket_issue"}
+ if err=authorizeBooking(ctx,s.db,userID,scope.BranchID,permission,staff,false);err!=nil{return nil,err}
+ if _,err=readPricedSeats(ctx,s.db,showtimeID,scope.RoomID,seatIDs);err!=nil{return nil,err}
+ if err=s.checkSeatAvailability(ctx,showtimeID,seatIDs,userID);err!=nil{return nil,err}
+ ordered:=append([]string(nil),seatIDs...);sort.Strings(ordered)
+ token:=uuid.NewString()
+ keys,err:=s.acquireDistributedSeatLocks(ctx,showtimeID,ordered,token,pendingBookingPaymentTimeout);if err!=nil{return nil,err}
+ committed:=false
+ defer func(){if !committed{s.releaseDistributedSeatLocks(keys,token)}}()
+ booking:=&models.Booking{Id:uuid.NewString(),UserId:userID,ShowtimeId:showtimeID,Status:models.BookingStatusPending,BookingType:bookingType,CheckoutStatus:"PENDING"}
+ if staff{booking.CheckoutStatus="CONFIRMED"}
+ err=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  scope,err:=readSellableScope(ctx,tx,showtimeID);if err!=nil{return err}
+  if err=authorizeBooking(ctx,tx,userID,scope.BranchID,permission,staff,true);err!=nil{return err}
+  priced,err:=readPricedSeats(ctx,tx,showtimeID,scope.RoomID,ordered);if err!=nil{return err}
+  if err=checkDurableSeatClaims(ctx,tx,showtimeID,ordered);err!=nil{return err}
+  var total float64
+  for _,seat:=range priced{total+=seat.Price}
+  total=math.Round(total*100)/100
+  if total<=0||total>99999999.99{return ErrInvalidBookingData}
+  if !staff&&math.Abs(float64(totalAmount)-total)>=0.005{return fmt.Errorf("%w: giá vé đã thay đổi",ErrInvalidBookingData)}
+  booking.TotalAmount=total;booking.OriginalAmount=&total;applyScope(booking,scope)
+  if err=datastore.CreateBooking(ctx,tx,booking);err!=nil{return err}
+  for _,seat:=range priced{
+   _,err=tx.ExecContext(ctx,"INSERT INTO booking_seats(booking_id,seat_id,seat_number,price) VALUES(?,?,?,?)",booking.Id,seat.ID,seat.SeatNumber,seat.Price)
+   if err!=nil{return err}
+  }
+  event:=&models.BookingEventData{BookingId:booking.Id,UserId:userID,ShowtimeId:showtimeID,RoomId:scope.RoomID,BranchID:scope.BranchID,SeatIds:ordered,TotalAmount:total,Status:booking.Status}
+  return datastore.CreateOutboxEvent(ctx,tx,models.EventTypeBookingCreated,event)
+ })
+ if err!=nil{return nil,err}
+ committed=true
+ return booking,nil
 }
 
-func (s *BookingService) acquireDistributedSeatLocks(ctx context.Context, showtimeId string, seatIds []string, userId string, lockDuration time.Duration) ([]string, error) {
-	lockedKeys := make([]string, 0)
-
-	for _, seatId := range seatIds {
-		lockKey := fmt.Sprintf("seat:concurrent_lock:%s:%s", showtimeId, seatId)
-
-		acquired, err := s.redisClient.SetNX(ctx, lockKey, userId, lockDuration).Result()
-		if err != nil {
-			s.releaseDistributedSeatLocks(ctx, lockedKeys)
-			return nil, fmt.Errorf("failed to acquire distributed lock for seat %s: %w", seatId, err)
-		}
-
-		if !acquired {
-			s.releaseDistributedSeatLocks(ctx, lockedKeys)
-			return nil, fmt.Errorf("%w: seat %s is currently being processed", ErrSeatAlreadyLocked, seatId)
-		}
-		lockedKeys = append(lockedKeys, lockKey)
-	}
-
-	return lockedKeys, nil
+func(s *BookingService)acquireDistributedSeatLocks(ctx context.Context,showtimeID string,seatIDs []string,token string,duration time.Duration)([]string,error){
+ keys:=make([]string,0,len(seatIDs))
+ for _,id:=range seatIDs{
+  key:=fmt.Sprintf("seat:concurrent_lock:%s:%s",showtimeID,id)
+  ok,err:=s.redisClient.SetNX(ctx,key,token,duration).Result()
+  if err!=nil||!ok{s.releaseDistributedSeatLocks(keys,token);if err!=nil{return nil,err};return nil,ErrSeatAlreadyLocked}
+  keys=append(keys,key)
+ }
+ return keys,nil
+}
+func(s *BookingService)releaseDistributedSeatLocks(keys []string,token string){
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ for _,key:=range keys{
+  if err:=s.redisClient.Eval(ctx,"if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",[]string{key},token).Err();err!=nil{logrus.WithError(err).Error("Failed to release owned seat lock")}
+ }
 }
 
-func (s *BookingService) releaseDistributedSeatLocks(ctx context.Context, lockKeys []string) {
-	for _, key := range lockKeys {
-		if err := s.redisClient.Del(ctx, key).Err(); err != nil {
-			logrus.WithError(err).WithField("lock_key", key).Error("Failed to release distributed lock")
-		}
-	}
+func(s *BookingService)GetBookingByID(ctx context.Context,id string)(*models.Booking,error){
+ b,err:=datastore.GetBookingById(ctx,s.db,id);if err!=nil{return nil,ErrBookingNotFound}
+ scope,err:=bookingScopeForID(ctx,s.db,id);if err!=nil{return nil,err};applyScope(b,scope);return b,nil
 }
-
-func (s *BookingService) GetBookingByID(ctx context.Context, bookingId string) (*models.Booking, error) {
-	booking, err := datastore.GetBookingById(ctx, s.roDb, bookingId)
-	if err != nil {
-		return nil, ErrBookingNotFound
-	}
-
-	return booking, nil
+func(s *BookingService)AuthorizeBookingRead(ctx context.Context,b *models.Booking,uid string)error{
+ if uid==b.UserId&&b.BookingType!=models.BookingTypeOffline{
+  var active bool
+  if err:=s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND upper(status)='ACTIVE')",uid).Scan(ctx,&active);err!=nil{return err}
+  if !active{return ErrBranchAccess};return nil
+ }
+ for _,permission:=range []string{"ticket_view","ticket_issue"}{
+  err:=authorizeBooking(ctx,s.db,uid,b.BranchID,permission,true,false)
+  if err==nil{return nil};if !errors.Is(err,ErrBranchAccess){return err}
+ }
+ return ErrBranchAccess
 }
-
-func (s *BookingService) UpdateBookingStatus(ctx context.Context, bookingId string, status string) (string, error) {
-	if !s.isValidStatus(status) {
-		return "", fmt.Errorf("invalid booking status: %s", status)
-	}
-
-	bookingStatus := models.BookingStatus(status)
-	err := datastore.UpdateBookingStatus(ctx, s.db, bookingId, bookingStatus)
-	if err != nil {
-		return "", fmt.Errorf("failed to update booking status: %w", err)
-	}
-
-	booking, err := datastore.GetBookingById(ctx, s.roDb, bookingId)
-	if err != nil {
-		return "", fmt.Errorf("failed to get booking: %w", err)
-	}
-
-	if bookingStatus == models.BookingStatusConfirmed && booking.Status == models.BookingStatusCancelled {
-		return "", ErrBookingCancelled
-	}
-
-	return booking.UserId, nil
+func(s *BookingService)UpdateBookingStatus(ctx context.Context,id,status string)(string,error){
+ if status!="CONFIRMED"&&status!="CANCELLED"{return "",ErrInvalidBookingData}
+ var uid string
+ err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  var bk struct{UserID string;Status string}
+  if err:=tx.NewRaw("SELECT user_id,status FROM bookings WHERE id=? FOR UPDATE",id).Scan(ctx,&bk);err!=nil{return err}
+  uid=bk.UserID
+  if status=="CONFIRMED"{
+   var issued int
+   return tx.NewRaw("SELECT cinema_finalize_paid_booking(?)",id).Scan(ctx,&issued)
+  }
+  if bk.Status=="CANCELLED"{return nil}
+  if bk.Status!="PENDING"{return ErrInvalidBookingData}
+  _,err:=tx.ExecContext(ctx,"UPDATE bookings SET status='CANCELLED',updated_at=now() WHERE id=?",id)
+  return err
+ })
+ return uid,err
 }
 
 func (s *BookingService) RunPendingBookingExpiry(ctx context.Context) {
@@ -442,69 +337,36 @@ type ShowtimeDetail struct {
 	RoomName   string
 }
 
-func (s *BookingService) CreateTicketsForBooking(ctx context.Context, bookingId, showtimeId string, seatIds []string) (int, error) {
-	tickets := make([]*models.Ticket, 0, len(seatIds))
-	for _, seatId := range seatIds {
-		ticket := &models.Ticket{
-			Id:         uuid.New().String(),
-			BookingId:  bookingId,
-			ShowtimeId: showtimeId,
-			SeatId:     seatId,
-			Status:     models.TicketStatusUnused,
-		}
-		tickets = append(tickets, ticket)
-	}
-
-	if err := datastore.CreateTickets(ctx, s.db, tickets); err != nil {
-		return 0, fmt.Errorf("failed to create tickets: %w", err)
-	}
-
-	return len(tickets), nil
+func(s *BookingService)CreateTicketsForBooking(ctx context.Context,bookingID,showtimeID string,seatIDs []string)(int,error){
+ var issued int
+ err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  var actualShowtime string
+  if err:=tx.NewRaw("SELECT showtime_id FROM bookings WHERE id=? FOR UPDATE",bookingID).Scan(ctx,&actualShowtime);err!=nil{return err}
+  if actualShowtime!=showtimeID{return ErrInvalidBookingData}
+  var actual []string
+  if err:=tx.NewRaw("SELECT seat_id FROM booking_seats WHERE booking_id=? ORDER BY seat_id",bookingID).Scan(ctx,&actual);err!=nil{return err}
+  requested:=append([]string(nil),seatIDs...);sort.Strings(requested)
+  if len(actual)!=len(requested)||len(actual)==0{return ErrInvalidBookingData}
+  for i,id:=range actual{if requested[i]!=id{return ErrInvalidBookingData}}
+  return tx.NewRaw("SELECT cinema_finalize_paid_booking(?)",bookingID).Scan(ctx,&issued)
+ })
+ return issued,err
 }
-
-func (s *BookingService) CreateTicketsWithDetails(ctx context.Context, bookingId string, seatIds []string) (*BookingDetailsResult, int, error) {
-	booking, err := datastore.GetBookingById(ctx, s.roDb, bookingId)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get booking: %w", err)
-	}
-
-	ticketsCreated, err := s.CreateTicketsForBooking(ctx, bookingId, booking.ShowtimeId, seatIds)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	showtimeData, err := s.movieClient.GetShowtime(ctx, booking.ShowtimeId)
-	if err != nil {
-		return nil, ticketsCreated, fmt.Errorf("failed to get showtime: %w", err)
-	}
-
-	seats, err := s.movieClient.GetSeatDetails(ctx, seatIds)
-	if err != nil {
-		return nil, ticketsCreated, fmt.Errorf("failed to get seat details: %w", err)
-	}
-
-	seatDetails := make([]SeatDetail, 0, len(seats))
-	for _, seat := range seats {
-		seatDetails = append(seatDetails, SeatDetail{
-			SeatRow:    seat.SeatRow,
-			SeatNumber: int(seat.SeatNumber),
-			SeatType:   seat.SeatType,
-		})
-	}
-
-	showtimeDetail := ShowtimeDetail{
-		ShowtimeId: showtimeData.Id,
-		StartTime:  fmt.Sprintf("%s %s", showtimeData.ShowtimeDate, showtimeData.ShowtimeTime),
-		MovieName:  showtimeData.MovieTitle,
-	}
-
-	result := &BookingDetailsResult{
-		BookingId: bookingId,
-		Seats:     seatDetails,
-		Showtime:  showtimeDetail,
-	}
-
-	return result, ticketsCreated, nil
+func(s *BookingService)CreateTicketsWithDetails(ctx context.Context,id string,seatIDs []string)(*BookingDetailsResult,int,error){
+ b,err:=s.GetBookingByID(ctx,id);if err!=nil{return nil,0,err}
+ n,err:=s.CreateTicketsForBooking(ctx,id,b.ShowtimeId,seatIDs);if err!=nil{return nil,0,err}
+ var show struct{ShowtimeID,StartTime,MovieName,RoomName string}
+ err=s.db.NewRaw(`SELECT st.id AS showtime_id,to_char(st.start_time AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD HH24:MI:SS') AS start_time,
+ m.title AS movie_name,c.name||' – Phòng '||r.room_number::text AS room_name
+ FROM bookings b JOIN showtimes st ON st.id=b.showtime_id JOIN movies m ON m.id=st.movie_id JOIN rooms r ON r.id=st.room_id
+ JOIN cinema_booking_branches x ON x.booking_id=b.id JOIN cinema_branches c ON c.id=x.branch_id WHERE b.id=?`,id).Scan(ctx,&show)
+ if err!=nil{return nil,n,err}
+ var rows []struct{SeatRow,SeatNumber,SeatType string}
+ err=s.db.NewRaw("SELECT s.row_number AS seat_row,s.seat_number,s.seat_type FROM booking_seats bs JOIN seats s ON s.id=bs.seat_id WHERE bs.booking_id=? ORDER BY bs.seat_number",id).Scan(ctx,&rows)
+ if err!=nil{return nil,n,err}
+ details:=make([]SeatDetail,0,len(rows))
+ for _,r:=range rows{number,err:=strconv.Atoi(r.SeatNumber);if err!=nil{return nil,n,err};details=append(details,SeatDetail{SeatRow:r.SeatRow,SeatNumber:number,SeatType:r.SeatType})}
+ return &BookingDetailsResult{BookingId:id,Seats:details,Showtime:ShowtimeDetail{ShowtimeId:show.ShowtimeID,StartTime:show.StartTime,MovieName:show.MovieName,RoomName:show.RoomName}},n,nil
 }
 
 func (s *BookingService) SearchTickets(ctx context.Context, bookingId, showtimeId string, ticketIDs ...string) ([]*types.TicketWithBookingInfo, error) {
