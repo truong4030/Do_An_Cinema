@@ -57,3 +57,6 @@ Expected HQ002 remains DRAFT, 4 rooms and 580 seats if unchanged; status INACTIV
 
 ## Verification scope
 SQL smoke and opt-in TestPromotionWithDB (CINEMA_TEST_DSN points only to disposable migrated/seeded database) supplied. Cinema-service unit tests execute during its Docker build. A standalone Go 1.23.2 test of the 24 actual route patterns registered without conflicts; no full build, PostgreSQL migration, or Docker E2E performed in ChatGPT runtime. Actual deployment results and regression testing must be confirmed on the user's machine.
+
+## Phase 7A
+[Branch-aware booking and payment integrity](MULTI_BRANCH_BOOKING_PAYMENT.md).
