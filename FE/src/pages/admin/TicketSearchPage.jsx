@@ -56,7 +56,6 @@ export default function TicketSearchPage(){
   if(id)search('booking_id',id,true)
   return()=>{live=false;generation.current++}
   // Initial URL is handled only on mount, as in the original POS flow.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[])
  const refresh=async()=>{
   setLoading(true);setError('')
