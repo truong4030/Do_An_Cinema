@@ -367,13 +367,32 @@ func (s *server) adminList(_ http.ResponseWriter, r *http.Request, _ actor) (any
 	return vs, err
 }
 func validateVoucher(v voucher) error {
-	if !codePattern.MatchString(v.Code) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 150 || len(v.Description) > 1000 || v.DiscountValue <= 0 || v.DiscountValue > 100000000 || v.MaxDiscount < 0 || v.MinOrderAmount < 0 || v.MinTicketQuantity < 1 || v.MinTicketQuantity > 10 || v.TotalQuantity < 1 || v.TotalQuantity > 1000000 || !v.EndAt.After(v.StartAt) {
-		return fail(400, "Thông tin voucher không hợp lệ")
-	}
-	if v.DiscountType != "FIXED" && v.DiscountType != "PERCENTAGE" || v.DiscountType == "PERCENTAGE" && v.DiscountValue > 100 || v.TargetType != "ALL" && v.TargetType != "NEW_CUSTOMER" {
-		return fail(400, "Loại voucher không hợp lệ")
-	}
-	if v.Status != "DRAFT" && v.Status != "ACTIVE" && v.Status != "INACTIVE" {
+	switch {
+	case !codePattern.MatchString(v.Code):
+		return fail(400, "Mã voucher phải có 3–32 ký tự A–Z, 0–9, dấu gạch ngang hoặc gạch dưới")
+	case strings.TrimSpace(v.Name) == "" || len(v.Name) > 150:
+		return fail(400, "Tên chương trình không được để trống hoặc dài quá 150 byte")
+	case len(v.Description) > 1000:
+		return fail(400, "Mô tả không được dài quá 1000 byte")
+	case v.StartAt.IsZero() || v.EndAt.IsZero():
+		return fail(400, "Vui lòng nhập thời gian bắt đầu và kết thúc")
+	case !v.EndAt.After(v.StartAt):
+		return fail(400, "Thời gian kết thúc phải sau thời gian bắt đầu")
+	case v.DiscountType != "FIXED" && v.DiscountType != "PERCENTAGE":
+		return fail(400, "Loại giảm giá không hợp lệ")
+	case v.DiscountValue <= 0 || v.DiscountValue > 100000000:
+		return fail(400, "Giá trị giảm phải từ 1 đến 100.000.000")
+	case v.DiscountType == "PERCENTAGE" && v.DiscountValue > 100:
+		return fail(400, "Phần trăm giảm phải từ 1 đến 100")
+	case v.MaxDiscount < 0 || v.MinOrderAmount < 0:
+		return fail(400, "Giảm tối đa và đơn tối thiểu không được âm")
+	case v.MinTicketQuantity < 1 || v.MinTicketQuantity > 10:
+		return fail(400, "Số vé tối thiểu phải từ 1 đến 10")
+	case v.TotalQuantity < 1 || v.TotalQuantity > 1000000:
+		return fail(400, "Số lượng phát hành phải từ 1 đến 1.000.000")
+	case v.TargetType != "ALL" && v.TargetType != "NEW_CUSTOMER":
+		return fail(400, "Đối tượng áp dụng không hợp lệ")
+	case v.Status != "DRAFT" && v.Status != "ACTIVE" && v.Status != "INACTIVE":
 		return fail(400, "Trạng thái không hợp lệ")
 	}
 	return nil
@@ -388,8 +407,18 @@ func (s *server) adminCreate(w http.ResponseWriter, r *http.Request, a actor) (a
 		return nil, err
 	}
 	v.ID = uuid.NewString()
-	_, err := s.db.ExecContext(r.Context(), "INSERT INTO vouchers(id,code,name,description,discount_type,discount_value,max_discount,min_order_amount,min_ticket_quantity,total_quantity,target_type,start_at,end_at,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v.ID, v.Code, v.Name, v.Description, v.DiscountType, v.DiscountValue, v.MaxDiscount, v.MinOrderAmount, v.MinTicketQuantity, v.TotalQuantity, v.TargetType, v.StartAt, v.EndAt, v.Status, a.ID)
-	return v, err
+	result, err := s.db.ExecContext(r.Context(), "INSERT INTO vouchers(id,code,name,description,discount_type,discount_value,max_discount,min_order_amount,min_ticket_quantity,total_quantity,target_type,start_at,end_at,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING", v.ID, v.Code, v.Name, v.Description, v.DiscountType, v.DiscountValue, v.MaxDiscount, v.MinOrderAmount, v.MinTicketQuantity, v.TotalQuantity, v.TargetType, v.StartAt, v.EndAt, v.Status, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, fail(409, "Mã voucher đã tồn tại")
+	}
+	return v, nil
 }
 func (s *server) adminStatus(w http.ResponseWriter, r *http.Request, _ actor) (any, error) {
 	var body struct {
