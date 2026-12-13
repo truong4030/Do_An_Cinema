@@ -79,6 +79,10 @@ func authorizeCheckout(ctx context.Context,db bun.IDB,bk checkoutBooking,lock bo
  var permitted bool
  if err=db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code='ticket_issue')",actor.ID).Scan(ctx,&permitted);err!=nil{return err}
  if !permitted{return ErrPaymentAccess}
+ if lock{
+  if err=db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code='payment_process')",actor.ID).Scan(ctx,&permitted);err!=nil{return err}
+  if !permitted{return ErrPaymentAccess}
+ }
  q:="SELECT user_id FROM staff_branch_assignments WHERE user_id=? AND branch_id=?"
  if lock{q+=" FOR SHARE"}
  var uid string
@@ -90,6 +94,7 @@ func validAmount(amount,expected float64)bool{
 }
 func setBranch(p *entity.Payment,b checkoutBooking){
  p.BranchID=b.BranchID;p.BranchName=b.BranchName;p.BranchCode=b.BranchCode
+ p.Payload=nil // provider payload is for internal reconciliation only
 }
 func assertPayable(ctx context.Context,tx bun.Tx,bookingID string)error{
  var branch string
@@ -187,6 +192,9 @@ func(b *paymentBiz)ProcessSePayWebhook(ctx context.Context,w *entity.SePayWebhoo
    if p.PaymentMethod==entity.PaymentMethodBankTransfer&&p.TransactionId!=nil&&*p.TransactionId==reference&&validAmount(w.TransferAmount,p.Amount){return nil}
    return ErrPaymentReview
   }
+  var reviewed bool
+  if err=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_payment_reviews WHERE transaction_id=?)",reference).Scan(ctx,&reviewed);err!=nil{return err}
+  if reviewed{return ErrPaymentReview}
   if !validAmount(w.TransferAmount,p.Amount){return ErrPaymentReview}
   if p.Status!=entity.PaymentStatusPending{return ErrPaymentReview}
   payload,err:=w.ToPayload();if err!=nil{return err}
@@ -243,21 +251,20 @@ func extractUUIDFromText(text string) string {
 	for i := 0; i+34 <= len(text); i++ {
 		if text[i:i+2] == "QH" {
 			candidate := text[i+2 : i+34]
-			if isValidUUIDNoHyphens(candidate) {
+			if isValidUUIDNoHyphens(candidate) && (i+34==len(text) || !isHexByte(text[i+34])) {
 				return candidate
 			}
 		}
 	}
 
-	for i := 0; i+32 <= len(text); i++ {
-		candidate := text[i : i+32]
-		if isValidUUIDNoHyphens(candidate) {
-			return candidate
-		}
-	}
+	// Legacy exact reference only; do not accept unrelated substrings.
+	candidate := strings.TrimSpace(text)
+	if isValidUUIDNoHyphens(candidate) {return candidate}
 
 	return ""
 }
+
+func isHexByte(c byte)bool{return (c>='0'&&c<='9')||(c>='A'&&c<='F')||(c>='a'&&c<='f')}
 
 // isValidUUIDNoHyphens checks if string is 32 hexadecimal characters (UUID without hyphens)
 func isValidUUIDNoHyphens(s string) bool {
