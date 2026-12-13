@@ -13,6 +13,8 @@ import (
 
 type workspaceAccess struct {
  Role string `json:"-"`
+ UserID string `json:"-" bun:"-"`
+ ManageInventory bool `json:"manage_inventory"`
  ManageRooms bool `json:"manage_rooms"`
  ManageShowtimes bool `json:"manage_showtimes"`
 }
@@ -57,14 +59,16 @@ type workspaceData struct {
 }
 func loadAccess(ctx context.Context,tx bun.Tx,userID string)(workspaceAccess,error){
  var a workspaceAccess
+ a.UserID=userID
  err:=tx.NewRaw(`SELECT r.name AS role,
  EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='seat_manage') AS manage_rooms,
- EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='showtime_manage') AS manage_showtimes
+ EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='showtime_manage') AS manage_showtimes,
+ EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='concession_manage') AS manage_inventory
  FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'`,userID).Scan(ctx,&a)
  if errors.Is(err,sql.ErrNoRows){return a,fail(403,"Tài khoản không hoạt động")}
  if err!=nil{return a,err}
- if a.Role=="admin"{a.ManageRooms=true;a.ManageShowtimes=true;return a,nil}
- if (a.Role!="manager_staff"&&a.Role!="ticket_staff")||(!a.ManageRooms&&!a.ManageShowtimes){return a,fail(403,"Bạn chưa có quyền quản lý phòng hoặc lịch chiếu")}
+ if a.Role=="admin"{a.ManageRooms=true;a.ManageShowtimes=true;a.ManageInventory=true;return a,nil}
+ if (a.Role!="manager_staff"&&a.Role!="ticket_staff")||(!a.ManageRooms&&!a.ManageShowtimes&&!a.ManageInventory){return a,fail(403,"Bạn chưa có quyền quản lý phòng, lịch chiếu hoặc bỏng nước")}
  return a,nil
 }
 func requireMember(ctx context.Context,tx bun.Tx,userID,branchID string,a workspaceAccess)error{
@@ -106,7 +110,7 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
    if err:=requireMember(ctx,tx,userID,id,a);err!=nil{return err}
    if writeAccess!=""{
     if id==legacyID||b.Status!="DRAFT"{return fail(409,"Chỉ thiết lập phòng và lịch nháp tại chi nhánh đang chuẩn bị. HQ001 sử dụng các chức năng hiện hữu.")}
-    if (writeAccess=="rooms"&&!a.ManageRooms)||(writeAccess=="showtimes"&&!a.ManageShowtimes){return fail(403,"Không có quyền thực hiện chức năng này")}
+    if (writeAccess=="rooms"&&!a.ManageRooms)||(writeAccess=="showtimes"&&!a.ManageShowtimes)||(writeAccess=="inventory"&&!a.ManageInventory){return fail(403,"Không có quyền thực hiện chức năng này")}
    }
    result,err=h(ctx,tx,b,a,w,r);return err
   });return result,err
