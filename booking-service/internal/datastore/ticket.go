@@ -2,6 +2,7 @@ package datastore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"booking-service/internal/models"
@@ -38,20 +39,19 @@ func GetTicketsByBookingId(ctx context.Context, db bun.IDB, bookingId string) ([
 	return tickets, nil
 }
 
+var ErrTicketAlreadyUsed = errors.New("Vé đã sử dụng hoặc đơn chưa xác nhận")
+
 func UpdateTicketStatus(ctx context.Context, db bun.IDB, ticketId string, status models.TicketStatus) error {
-	q := db.NewUpdate().Model((*models.Ticket)(nil)).
-		Set("status = ?", status).
-		Set("updated_at = CURRENT_TIMESTAMP").
-		Where("id = ?", ticketId)
+	query := "UPDATE tickets SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?"
+	args := []any{status,ticketId}
 	if status == models.TicketStatusUsed {
-		q = q.Where("status = ?", models.TicketStatusUnused).
-			Where("EXISTS (SELECT 1 FROM bookings b WHERE b.id = t.booking_id AND b.status = 'CONFIRMED')")
+		query += " AND status='UNUSED' AND EXISTS (SELECT 1 FROM bookings b WHERE b.id=tickets.booking_id AND b.status='CONFIRMED')"
 	}
-	result, err := q.Exec(ctx)
+	result, err := db.ExecContext(ctx,query,args...)
 	if err != nil { return fmt.Errorf("failed to update ticket status: %w", err) }
 	n, err := result.RowsAffected()
 	if err != nil { return err }
-	if n != 1 { return fmt.Errorf("vé đã sử dụng hoặc đơn chưa xác nhận") }
+	if n != 1 { return ErrTicketAlreadyUsed }
 	return nil
 }
 
