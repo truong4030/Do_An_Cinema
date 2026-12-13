@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"booking-service/internal/datastore"
 	"errors"
 	"fmt"
 	"strings"
@@ -206,6 +207,7 @@ func (h *BookingHandler) MarkTicketAsUsed(c echo.Context) error {
 		if errors.Is(err, services.ErrTicketNotFound) {
 			return response.NotFound(c, services.ErrTicketNotFound)
 		}
+		if errors.Is(err, datastore.ErrTicketAlreadyUsed) { return c.JSON(409, map[string]any{"code":409,"message":err.Error()}) }
 		return response.ErrorWithMessage(c, fmt.Sprintf("Failed to mark ticket as used: %s", err.Error()))
 	}
 
