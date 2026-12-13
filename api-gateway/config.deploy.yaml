@@ -6,6 +6,12 @@ server:
   idle_timeout: 120
 
 services:
+  cinema_service:
+    url: "http://cinema-service:8092"
+    health_check_path: "/health"
+    timeout: 15
+    retries: 0
+    load_balancer: []
   concession_service:
     url: "http://concession-service:8091"
     health_check_path: "/health"
@@ -85,6 +91,7 @@ auth:
   jwt_expires_in: "24h"
   refresh_token_expires_in: "168h"
   public_paths:
+    - "/api/v1/cinemas"
     - "/api/v1/concessions/catalog"
     - "/api/v1/health"
     - "/api/gateway/info"

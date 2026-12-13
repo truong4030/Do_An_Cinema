@@ -1,3 +1,5 @@
+import CinemaBranchesPage from '../pages/admin/CinemaBranchesPage'
+import CinemasPage from '../pages/client/CinemasPage'
 import ConcessionManagementPage from '../pages/admin/ConcessionManagementPage'
 import ConcessionOrdersPage from '../pages/admin/ConcessionOrdersPage'
 import VouchersPage from '../pages/client/VouchersPage'
@@ -139,12 +141,14 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       />
 
       {/* User Routes */}
+      <Route path="/cinemas" element={<CinemasPage />} />
       <Route path="/movies" element={<MoviesPage />} />
       <Route path="/showtimes" element={<ShowtimePage />} />
       <Route path="/news" element={<NewsPage />} />
       <Route path="/vouchers" element={<VouchersPage />} />
       <Route path="/my-vouchers" element={<ProtectedRoute><VouchersPage wallet /></ProtectedRoute>} />
       <Route path="/booking/:bookingId/checkout" element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
+      <Route path="/admin/cinemas" element={<AdminRoute>{JSON.parse(localStorage.getItem('adminUser')||'{}').role==='admin'?<CinemaBranchesPage/>:<Navigate to="/admin/dashboard" replace/>}</AdminRoute>} />
       <Route path="/admin/concessions" element={<ManagerRoute><ConcessionManagementPage /></ManagerRoute>} />
       <Route path="/admin/concession-orders" element={<AdminRoute permission="concession_fulfill"><ConcessionOrdersPage /></AdminRoute>} />
       <Route path="/admin/vouchers" element={<ManagerRoute><VoucherManagementPage /></ManagerRoute>} />

@@ -99,6 +99,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		datastore.CreateChatTable,
 		datastore.CreateChatbotCatalogItemTable,
 		datastore.CreateConcessionTables,
+		datastore.CreateCinemaBranchTables,
 	}
 
 	for _, migrateFunc := range migrationFuncs {
@@ -112,12 +113,14 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 	}
 
 	if err := datastore.SeedConcessionPermissions(ctx, db); err != nil { return err }
+	if err := datastore.SeedLegacyBranchAssignments(ctx, db); err != nil { return err }
 	fmt.Println("All tables created successfully!")
 	return nil
 }
 
 func DropAllTables(ctx context.Context, db *bun.DB) error {
 	dropFuncs := []func(context.Context, *bun.DB) error{
+		datastore.DropCinemaBranchTables,
 		datastore.DropConcessionTables,
 		datastore.DropChatTable,
 		datastore.DropChatbotCatalogItemTable,
@@ -165,7 +168,7 @@ func SeedAll(ctx context.Context, db *bun.DB) error {
 	}
 	if roleCount > 0 {
 		fmt.Println("Seed data already exists; skipping seed.")
-		if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; return datastore.SeedConcessionPermissions(ctx, db)
+		if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; if err := datastore.SeedConcessionPermissions(ctx, db); err != nil { return err }; return datastore.SeedLegacyBranchAssignments(ctx, db)
 	}
 
 	seedFuncs := []func(context.Context, *bun.DB) error{
@@ -191,7 +194,7 @@ func SeedAll(ctx context.Context, db *bun.DB) error {
 	}
 
 	fmt.Println("All data seeded successfully!")
-	if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; return datastore.SeedConcessionPermissions(ctx, db)
+	if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; if err := datastore.SeedConcessionPermissions(ctx, db); err != nil { return err }; return datastore.SeedLegacyBranchAssignments(ctx, db)
 }
 
 func FlushRedis(ctx context.Context) error {

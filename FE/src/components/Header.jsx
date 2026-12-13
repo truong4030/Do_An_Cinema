@@ -89,6 +89,7 @@ export default function Header() {
             >
               Tin tức
             </Link>
+            <Link to="/cinemas" className="text-gray-300 hover:text-red-400 transition-colors">Rạp chiếu</Link>
             <Link to="/vouchers" className="text-gray-300 hover:text-red-400 transition-colors">Ưu đãi</Link>
           </nav>
 
@@ -225,6 +226,7 @@ export default function Header() {
               >
                 Tin tức
               </Link>
+              <Link to="/cinemas" className="block py-2 text-gray-300 hover:text-red-400">Rạp chiếu</Link>
               <Link to="/vouchers" className="block py-2 text-gray-300 hover:text-red-400">Ưu đãi</Link>
             </nav>
           </div>

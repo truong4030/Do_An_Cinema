@@ -65,6 +65,7 @@ export default function AdminLayout({ children }) {
   }
 
   const isItemVisible = (item) => {
+    if (item.adminOnly) return adminUser.role === 'admin'
     if (!item.permission) return true
 
     return hasPermission(item.permission)
@@ -88,6 +89,7 @@ export default function AdminLayout({ children }) {
       icon: FaChartBar,
       permission: 'profile_view',
     },
+    {path:"/admin/cinemas", label:"Quản lý chi nhánh", icon:FaDoorOpen, adminOnly:true},
     {path:"/admin/concessions", label:"Quản lý bỏng nước", icon:FaMoneyBillWave, permission:"concession_manage"},
     {path:"/admin/concession-orders", label:"Giao bỏng nước", icon:FaMoneyBillWave, permission:"concession_fulfill"},
     {path:"/admin/vouchers", label:"Quản lý khuyến mãi", icon:FaMoneyBillWave, permission:"voucher_manage"},
