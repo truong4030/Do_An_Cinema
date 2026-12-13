@@ -150,6 +150,8 @@ type ServiceInfo struct {
 
 func (p *Proxy) getTargetService(path string) (*ServiceInfo, string) {
 	switch {
+ case path == "/api/v1/cinemas", path == "/api/v1/admin/cinemas", strings.HasPrefix(path, "/api/v1/admin/cinemas/"):
+  return &ServiceInfo{Name:"cinema-service",Endpoint:p.config.Services.CinemaService},path
 	case strings.HasPrefix(path, "/api/v1/auth"):
 		return &ServiceInfo{
 			Name:     "auth-service",
@@ -251,6 +253,7 @@ func (p *Proxy) shouldForwardResponseHeader(header string) bool {
 func (p *Proxy) HealthCheck() map[string]bool {
 	services := map[string]config.ServiceEndpoint{
 		"auth-service":         p.config.Services.AuthService,
+		"cinema-service": p.config.Services.CinemaService,
 		"voucher-service":      p.config.Services.VoucherService,
 		"concession-service": p.config.Services.ConcessionService,
 		"movie-service":        p.config.Services.MovieService,
