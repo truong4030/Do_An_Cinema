@@ -498,7 +498,13 @@ func (s *BookingService) CreateTicketsWithDetails(ctx context.Context, bookingId
 	return result, ticketsCreated, nil
 }
 
-func (s *BookingService) SearchTickets(ctx context.Context, bookingId, showtimeId string) ([]*types.TicketWithBookingInfo, error) {
+func (s *BookingService) SearchTickets(ctx context.Context, bookingId, showtimeId string, ticketIDs ...string) ([]*types.TicketWithBookingInfo, error) {
+	if len(ticketIDs) > 0 && ticketIDs[0] != "" {
+		ticket, err := datastore.GetTicketById(ctx, s.roDb, ticketIDs[0])
+		if errors.Is(err, sql.ErrNoRows) { return []*types.TicketWithBookingInfo{}, nil }
+		if err != nil { return nil, err }
+		bookingId = ticket.BookingId
+	}
 	var tickets []*models.Ticket
 	var booking *models.Booking
 
