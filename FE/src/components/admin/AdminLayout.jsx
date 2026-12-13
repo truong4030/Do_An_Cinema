@@ -61,7 +61,7 @@ export default function AdminLayout({ children }) {
 
   const hasPermission = (permissionCode) => {
     if (!permissionCode) return true
-    return (["voucher_manage","concession_manage","concession_fulfill"].includes(permissionCode) && adminUser.role === "admin") || userPermissions.includes(permissionCode)
+    return (["voucher_manage","concession_manage","concession_fulfill","ticket_view","ticket_issue"].includes(permissionCode) && adminUser.role === "admin") || userPermissions.includes(permissionCode)
   }
 
   const isItemVisible = (item) => {
