@@ -19,8 +19,10 @@ func CreateCinemaSchedulePreparation(ctx context.Context,db *bun.DB)error{
     DECLARE bid text;
     BEGIN
      IF TG_OP='DELETE' THEN bid:=OLD.branch_id; ELSE bid:=NEW.branch_id; END IF;
-     IF TG_OP='UPDATE' AND NEW.branch_id IS DISTINCT FROM OLD.branch_id THEN
-      RAISE EXCEPTION 'Cannot move a workspace row between branches' USING ERRCODE='23514';
+     IF TG_OP='UPDATE' THEN
+      IF NEW.branch_id IS DISTINCT FROM OLD.branch_id THEN
+       RAISE EXCEPTION 'Cannot move a workspace row between branches' USING ERRCODE='23514';
+      END IF;
      END IF;
      PERFORM 1 FROM cinema_branches WHERE id=bid FOR UPDATE;
      IF EXISTS(SELECT 1 FROM cinema_branch_preparations WHERE branch_id=bid) THEN
