@@ -1,3 +1,7 @@
+# Cập nhật giai đoạn 2
+
+Xem [MULTI_BRANCH_WORKSPACE.md](MULTI_BRANCH_WORKSPACE.md) cho phạm vi đã triển khai sau giai đoạn 1. Tài liệu bên dưới mô tả baseline giai đoạn 1; gate mở bán vẫn giữ nguyên.
+
 # HQ Cinema đa chi nhánh — Giai đoạn 1 (chưa mở bán đa rạp)
 
 ## Phạm vi đã triển khai
