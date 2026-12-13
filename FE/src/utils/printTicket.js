@@ -15,6 +15,7 @@ const qr=(id,label)=>'<div class="qr">'+qrSvg(id)+'<p>'+esc(label)+'</p><code>'+
 const movieSlip=(ticket,summary)=>'<section class="slip">'+header('VÉ XEM PHIM')+
  row('Phim',ticket.movie_title||'N/A')+row('Suất chiếu',showtimeText(summary))+row('Phòng',summary.room_number)+
  row('Ghế',(ticket.seat_row||'')+(ticket.seat_number||''))+row('Loại ghế',ticket.seat_type||'')+
+ (summary.seat_prices?.[ticket.seat_id]!=null?row('Giá ghế',money(summary.seat_prices[ticket.seat_id])):'')+
  row('Mã đặt vé',summary.booking_id)+qr(ticket.id,'Mã vé vào rạp')+
  '<footer>Vui lòng xuất trình tại cửa soát vé. Mỗi mã vé chỉ sử dụng một lần.</footer></section>'
 const foodSlip=summary=>'<section class="slip">'+header('PHIẾU NHẬN BỎNG NƯỚC')+
