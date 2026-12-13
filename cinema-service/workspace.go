@@ -110,7 +110,8 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
    if err:=requireMember(ctx,tx,userID,id,a);err!=nil{return err}
    if writeAccess!=""{
     if id==legacyID||b.Status!="DRAFT"{return fail(409,"Chỉ thiết lập phòng và lịch nháp tại chi nhánh đang chuẩn bị. HQ001 sử dụng các chức năng hiện hữu.")}
-    if (writeAccess=="rooms"&&!a.ManageRooms)||(writeAccess=="showtimes"&&!a.ManageShowtimes)||(writeAccess=="inventory"&&!a.ManageInventory){return fail(403,"Không có quyền thực hiện chức năng này")}
+    if (writeAccess=="rooms"&&!a.ManageRooms)||(writeAccess=="showtimes"&&!a.ManageShowtimes)||(writeAccess=="inventory"&&!a.ManageInventory)||(writeAccess=="prepare"&&a.Role!="admin"){return fail(403,"Không có quyền thực hiện chức năng này")}
+    if writeAccess=="rooms"||writeAccess=="showtimes"{if err:=requireUnsealed(ctx,tx,id);err!=nil{return err}}
    }
    result,err=h(ctx,tx,b,a,w,r);return err
   });return result,err
