@@ -170,9 +170,8 @@ func(s *server)detail(_ http.ResponseWriter,r *http.Request)(any,error){
    if err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,'READY' AS status,(SELECT count(*) FROM cinema_setup_seats s WHERE s.branch_id=r.branch_id AND s.room_id=r.id) AS actual_seats FROM cinema_setup_rooms r WHERE r.branch_id=? ORDER BY r.room_number",id).Scan(ctx,&d.Rooms);err!=nil{return err}
   }
   if err:=tx.NewRaw("SELECT room_number,room_type,capacity FROM cinema_room_plans WHERE branch_id=? ORDER BY room_number",id).Scan(ctx,&d.Plans);err!=nil{return err}
-  // HQ001 remains the only operating branch. Its existing staff retain
-  // all current permissions; the assignments at other branches are plans.
-  return tx.NewRaw("SELECT u.id,u.name,r.name AS role,u.status,(? = ? OR EXISTS(SELECT 1 FROM staff_branch_assignments a WHERE a.user_id=u.id AND a.branch_id=?)) AS assigned FROM users u JOIN roles r ON r.id=u.role_id WHERE r.name IN ('manager_staff','ticket_staff') ORDER BY u.name,u.id",id,legacyID,id).Scan(ctx,&d.Staff)
+  // Display actual assignments, including HQ001; do not infer from role.
+  return tx.NewRaw("SELECT u.id,u.name,r.name AS role,u.status,EXISTS(SELECT 1 FROM staff_branch_assignments a WHERE a.user_id=u.id AND a.branch_id=?) AS assigned FROM users u JOIN roles r ON r.id=u.role_id WHERE r.name IN ('manager_staff','ticket_staff') ORDER BY u.name,u.id",id).Scan(ctx,&d.Staff)
  })
  return d,err
 }
@@ -188,6 +187,7 @@ func(s *server)savePlan(w http.ResponseWriter,r *http.Request)(any,error){
  if err:=decode(w,r,&p);err!=nil{return nil,err};if err:=validatePlan(p);err!=nil{return nil,err}
  err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
   if err:=lockDraft(ctx,tx,id);err!=nil{return err}
+  if err:=requireUnsealed(ctx,tx,id);err!=nil{return err}
   var exists bool
   if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_setup_rooms WHERE branch_id=? AND room_number=?)",id,p.RoomNumber).Scan(ctx,&exists);err!=nil{return err}
   if exists{return fail(409,"Phòng đã được khởi tạo; không tạo lại kế hoạch")}
@@ -199,14 +199,17 @@ func(s *server)deletePlan(_ http.ResponseWriter,r *http.Request)(any,error){
  id:=r.PathValue("id");n,err:=strconv.Atoi(r.PathValue("number"));if err!=nil||n<1||n>9999{return nil,fail(400,"Số phòng không hợp lệ")}
  err=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
   if err:=lockDraft(ctx,tx,id);err!=nil{return err}
+  if err:=requireUnsealed(ctx,tx,id);err!=nil{return err}
   _,err:=tx.ExecContext(ctx,"DELETE FROM cinema_room_plans WHERE branch_id=? AND room_number=?",id,n);return err
  });return true,err
 }
 func(s *server)assign(add bool)handler{return func(_ http.ResponseWriter,r *http.Request)(any,error){
  id,userID:=r.PathValue("id"),r.PathValue("user")
- if !validID(userID){return nil,fail(400,"Mã nhân viên không hợp lệ")}
+ if !validID(userID)||!validID(id){return nil,fail(400,"Mã nhân viên hoặc chi nhánh không hợp lệ")}
  err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
-  if err:=lockDraft(ctx,tx,id);err!=nil{return err}
+  var status string
+  if err:=tx.NewRaw("SELECT status FROM cinema_branches WHERE id=? FOR UPDATE",id).Scan(ctx,&status);err!=nil{return err}
+  if status!="ACTIVE"&&status!="DRAFT"{return fail(409,"Chi nhánh không hợp lệ")}
   if !add{_,err:=tx.ExecContext(ctx,"DELETE FROM staff_branch_assignments WHERE branch_id=? AND user_id=?",id,userID);return err}
   var allowed bool
   if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE' AND r.name IN ('manager_staff','ticket_staff'))",userID).Scan(ctx,&allowed);err!=nil{return err}
@@ -222,10 +225,14 @@ func(s *server)routes()http.Handler{
   if n!=1{return nil,fail(503,"Chưa hoàn tất migration chi nhánh")};return map[string]bool{"ready":true},nil
  }))
  mux.HandleFunc("GET /api/v1/cinemas",s.wrap(false,s.list(true)))
+ mux.HandleFunc("GET /api/v1/cinemas/showtimes",s.wrap(false,s.publicShowtimes))
  mux.HandleFunc("GET /api/v1/admin/cinemas",s.wrap(true,s.list(false)))
  mux.HandleFunc("POST /api/v1/admin/cinemas",s.wrap(true,s.create))
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces",s.wrap(false,s.workspaces))
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}",s.wrap(false,s.workspace("",workspaceDetail)))
+ mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}/preparation",s.wrap(false,s.workspace("",preparationDetail)))
+ mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/preparation",s.wrap(false,s.workspace("prepare",prepareWorkspace)))
+ mux.HandleFunc("DELETE /api/v1/admin/cinemas/workspaces/{branch}/preparation",s.wrap(false,s.workspace("prepare",reopenWorkspace)))
  mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/rooms",s.wrap(false,s.workspace("rooms",createSetupRoom)))
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}/rooms/{room}/seats",s.wrap(false,s.workspace("",workspaceSeats)))
  mux.HandleFunc("PATCH /api/v1/admin/cinemas/workspaces/{branch}/rooms/{room}/seats/{seat}",s.wrap(false,s.workspace("rooms",updateSetupSeat)))
