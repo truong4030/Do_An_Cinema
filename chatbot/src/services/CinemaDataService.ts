@@ -65,7 +65,11 @@ export class CinemaDataService {
                 FROM showtimes st
                 JOIN movies m ON m.id = st.movie_id
                 JOIN rooms r ON r.id = st.room_id
-                WHERE st.status = 'SCHEDULED'
+                JOIN cinema_room_branches rb ON rb.room_id=r.id
+                JOIN cinema_branches cb ON cb.id=rb.branch_id
+                WHERE cb.id='00000000-0000-4000-8000-000000000001'
+                    AND cb.status='ACTIVE' AND r.status='ACTIVE'
+                    AND st.status = 'SCHEDULED'
                     AND st.start_time > NOW()
                     AND st.start_time < NOW() + INTERVAL '7 days'
                 ORDER BY st.start_time ASC
