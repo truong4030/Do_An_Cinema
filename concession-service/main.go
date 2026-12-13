@@ -189,12 +189,12 @@ func(s *server)reconcile(ctx context.Context)error{
  return s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
  // All reservation mutations lock booking first, then order, then products.
  var ids []string
- if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.status IN ('RESERVED','PAID') AND (b.status='CANCELLED' OR EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
+ if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE (o.status='RESERVED' AND (b.status='CANCELLED' OR EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount))) OR (o.status='PAID' AND (b.status='CANCELLED' OR NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount))) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
  for _,id:=range ids{
  var completed bool;if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount>=b.total_amount)",id).Scan(ctx,&completed);err!=nil{return err}
- if completed{if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='PAID',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total>0",id);err!=nil{return err};if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total=0",id);err!=nil{return err};continue}
- o,err:=getOrder(ctx,tx,id);if err!=nil{return err}
  var bookingStatus string;if err:=tx.NewRaw("SELECT status FROM bookings WHERE id=?",id).Scan(ctx,&bookingStatus);err!=nil{return err}
+ if completed&&bookingStatus!="CANCELLED"{if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='PAID',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total>0",id);err!=nil{return err};if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total=0",id);err!=nil{return err};continue}
+ o,err:=getOrder(ctx,tx,id);if err!=nil{return err}
  if bookingStatus!="CANCELLED"{
   if o.Status=="PAID"{if _,err=tx.ExecContext(ctx,"UPDATE concession_orders SET status='RESERVED',updated_at=now() WHERE booking_id=? AND status='PAID'",id);err!=nil{return err}}
   continue
@@ -216,9 +216,17 @@ func(s *server)fulfill(w http.ResponseWriter,r *http.Request,_ actor)(any,error)
  var req struct{Code string `json:"code"`;Status string `json:"status"`}
  if err:=decode(w,r,&req);err!=nil{return nil,err}
  prev:=map[string]string{"PREPARING":"PAID","READY":"PREPARING","COLLECTED":"READY"}[req.Status]
- if prev==""||req.Code==""{return nil,fail(400,"Trạng thái hoặc mã không hợp lệ")}
- res,err:=s.db.ExecContext(r.Context(),"UPDATE concession_orders SET status=?,updated_at=now() WHERE pickup_code=? AND status=? AND total>0 AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=concession_orders.booking_id AND p.status='COMPLETED')",req.Status,req.Code,prev)
- if err!=nil{return nil,err};n,_:=res.RowsAffected();if n!=1{return nil,fail(409,"Mã không hợp lệ hoặc đơn đã được xử lý")};return true,nil
+ req.Code=strings.ToLower(strings.TrimSpace(req.Code))
+ if prev==""||!validID(req.Code){return nil,fail(400,"Trạng thái hoặc mã không hợp lệ")}
+ err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
+  var id string
+  if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.pickup_code=? FOR UPDATE OF b",req.Code).Scan(ctx,&id);err!=nil{return err}
+  res,err:=tx.ExecContext(ctx,"UPDATE concession_orders o SET status=?,updated_at=now() WHERE o.booking_id=? AND o.status=? AND o.total>0 AND EXISTS(SELECT 1 FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.id=o.booking_id AND b.status='CONFIRMED' AND p.status='COMPLETED' AND p.amount>=b.total_amount)",req.Status,id,prev)
+  if err!=nil{return err};n,err:=res.RowsAffected();if err!=nil{return err}
+  if n!=1{return fail(409,"Đơn chưa thanh toán, không đúng trạng thái hoặc đã được giao")}
+  return nil
+ })
+ return true,err
 }
 func(s *server)report(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
  type summary struct{Orders int64 `json:"orders"`;Revenue int64 `json:"revenue"`}
@@ -232,6 +240,10 @@ func main(){
  mux.HandleFunc("GET /api/v1/concessions/catalog",s.handle("public",s.catalog))
  mux.HandleFunc("GET /api/v1/concessions/bookings/{id}",s.handle("auth",s.readOrder))
  mux.HandleFunc("PUT /api/v1/concessions/bookings/{id}",s.handle("auth",s.cart))
+ mux.HandleFunc("POST /api/v1/admin/concessions/bookings/batch",s.handle("auth",s.staffBatch))
+ mux.HandleFunc("GET /api/v1/admin/concessions/bookings/{id}",s.handle("auth",s.staffBooking))
+ mux.HandleFunc("POST /api/v1/admin/concessions/lookup",s.handle("auth",s.lookupPickup))
+ mux.HandleFunc("POST /api/v1/admin/concessions/print-log",s.handle("auth",s.logPrint))
  mux.HandleFunc("GET /api/v1/admin/concessions/products",s.handle("concession_manage",s.adminCatalog))
  mux.HandleFunc("POST /api/v1/admin/concessions/products",s.handle("concession_manage",s.saveProduct))
  mux.HandleFunc("PUT /api/v1/admin/concessions/products/{id}",s.handle("concession_manage",s.saveProduct))
