@@ -31,25 +31,28 @@ func CreateCinemaSchedulePreparation(ctx context.Context,db *bun.DB)error{
      IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
     END; $prepared$`,
    `CREATE OR REPLACE VIEW cinema_branch_rooms AS
-    SELECT m.branch_id,r.id,r.room_number,r.room_type,r.capacity,r.status,'LIVE'::text AS source
+    SELECT m.branch_id,r.id,r.room_number,r.room_type,r.capacity,r.status,CASE WHEN m.branch_id='00000000-0000-4000-8000-000000000001' THEN 'LIVE'::text ELSE 'PROMOTED'::text END AS source
     FROM rooms r JOIN cinema_room_branches m ON m.room_id=r.id
     UNION ALL
     SELECT r.branch_id,r.id,r.room_number,r.room_type,r.capacity,'INACTIVE','PREPARED'
-    FROM cinema_setup_rooms r JOIN cinema_branch_preparations p ON p.branch_id=r.branch_id`,
+    FROM cinema_setup_rooms r JOIN cinema_branch_preparations p ON p.branch_id=r.branch_id
+    WHERE NOT EXISTS(SELECT 1 FROM rooms l WHERE l.id=r.id)`,
    `CREATE OR REPLACE VIEW cinema_branch_seats AS
-    SELECT m.branch_id,s.id,s.room_id,s.row_number,s.seat_number,s.seat_type,s.status,'LIVE'::text AS source
+    SELECT m.branch_id,s.id,s.room_id,s.row_number,s.seat_number,s.seat_type,s.status,CASE WHEN m.branch_id='00000000-0000-4000-8000-000000000001' THEN 'LIVE'::text ELSE 'PROMOTED'::text END AS source
     FROM seats s JOIN cinema_room_branches m ON m.room_id=s.room_id
     UNION ALL
     SELECT s.branch_id,s.id,s.room_id,s.row_number,s.seat_number,s.seat_type,s.status,'PREPARED'
-    FROM cinema_setup_seats s JOIN cinema_branch_preparations p ON p.branch_id=s.branch_id`,
+    FROM cinema_setup_seats s JOIN cinema_branch_preparations p ON p.branch_id=s.branch_id
+    WHERE NOT EXISTS(SELECT 1 FROM seats l WHERE l.id=s.id)`,
    `CREATE OR REPLACE VIEW cinema_branch_showtimes AS
     SELECT m.branch_id,st.id,st.room_id,st.movie_id,st.start_time,st.end_time,st.format,
-     st.base_price,st.status,'LIVE'::text AS source
+     st.base_price,st.status,CASE WHEN m.branch_id='00000000-0000-4000-8000-000000000001' THEN 'LIVE'::text ELSE 'PROMOTED'::text END AS source
     FROM showtimes st JOIN cinema_room_branches m ON m.room_id=st.room_id
     UNION ALL
     SELECT st.branch_id,st.id,st.room_id,st.movie_id,st.start_time,st.end_time,st.format,
      st.base_price::numeric,'PREPARED','PREPARED'
-    FROM cinema_setup_showtimes st JOIN cinema_branch_preparations p ON p.branch_id=st.branch_id`,
+    FROM cinema_setup_showtimes st JOIN cinema_branch_preparations p ON p.branch_id=st.branch_id
+    WHERE NOT EXISTS(SELECT 1 FROM showtimes l WHERE l.id=st.id)`,
   }{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
   // Names are compile-time constants, not request data.
   for _,table:=range []string{"cinema_setup_rooms","cinema_setup_seats","cinema_setup_showtimes","cinema_room_plans"}{
