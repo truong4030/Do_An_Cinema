@@ -231,6 +231,8 @@ func(s *server)routes()http.Handler{
  mux.HandleFunc("PATCH /api/v1/admin/cinemas/workspaces/{branch}/rooms/{room}/seats/{seat}",s.wrap(false,s.workspace("rooms",updateSetupSeat)))
  mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/showtimes",s.wrap(false,s.workspace("showtimes",createDraftShowtime)))
  mux.HandleFunc("DELETE /api/v1/admin/cinemas/workspaces/{branch}/showtimes/{showtime}",s.wrap(false,s.workspace("showtimes",removeDraftShowtime)))
+ mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}/inventory",s.wrap(false,s.workspace("",inventoryDetail)))
+ mux.HandleFunc("PUT /api/v1/admin/cinemas/workspaces/{branch}/inventory/{product}",s.wrap(false,s.workspace("inventory",saveInventory)))
  mux.HandleFunc("GET /api/v1/admin/cinemas/{id}",s.wrap(true,s.detail))
  mux.HandleFunc("PUT /api/v1/admin/cinemas/{id}",s.wrap(true,s.update))
  mux.HandleFunc("PUT /api/v1/admin/cinemas/{id}/room-plans",s.wrap(true,s.savePlan))
