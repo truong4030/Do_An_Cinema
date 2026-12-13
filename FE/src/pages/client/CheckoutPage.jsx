@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import ConcessionPicker from '../../components/concession/ConcessionPicker'
 import Header from '../../components/Header'
-import { voucherService, money, voucherLabel, errorText } from '../../services/voucherService'
+import { voucherService, money, voucherLabel, voucherScopeLabel, errorText } from '../../services/voucherService'
 
 export default function CheckoutPage(){
  const {bookingId}=useParams(),navigate=useNavigate()
@@ -58,7 +58,7 @@ export default function CheckoutPage(){
    <div className="max-h-[55vh] overflow-auto space-y-3">{items.length===0&&<p className="text-gray-400">Bạn chưa lưu voucher nào.</p>}
     {items.map(v=><label key={v.user_voucher_id} className={'block p-4 rounded-lg border '+(v.reason?'border-gray-800 opacity-60':draft===v.user_voucher_id?'border-red-500 bg-red-950/20':'border-gray-700')}>
      <div className="flex items-center justify-between"><b>{v.code} · Giảm {voucherLabel(v)}</b><input type="radio" name="voucher" disabled={!!v.reason||!v.discount_amount} checked={draft===v.user_voucher_id} onChange={()=>setDraft(v.user_voucher_id)}/></div>
-     <p className="text-sm text-gray-400 mt-2">{v.reason||('Tiết kiệm '+money(v.discount_amount))}</p>{v.user_voucher_id===best?.user_voucher_id&&<p className="text-xs text-green-400">★ Đề xuất tốt nhất</p>}</label>)}
+     <p className="text-xs text-gray-400 mt-1">{voucherScopeLabel(v)}</p><p className="text-sm text-gray-400 mt-2">{v.reason||('Tiết kiệm '+money(v.discount_amount))}</p>{v.user_voucher_id===best?.user_voucher_id&&<p className="text-xs text-green-400">★ Đề xuất tốt nhất</p>}</label>)}
     <label className="block p-3"><input type="radio" name="voucher" checked={!draft} onChange={()=>setDraft('')}/> Không dùng voucher</label>
    </div><button onClick={()=>{setSelected(draft);setModal(false)}} className="w-full bg-red-600 rounded-lg p-3 font-bold mt-4">Áp dụng voucher</button>
   </div></div>}
