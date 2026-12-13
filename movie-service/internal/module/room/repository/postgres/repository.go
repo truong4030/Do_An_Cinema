@@ -88,24 +88,15 @@ func (r *Repository) RepairLayout(ctx context.Context,id string,initialize bool)
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
-	result, err := r.db.NewDelete().
-		Model((*entity.Room)(nil)).
-		Where("id = ?", id).
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to delete room: %w", err)
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return fmt.Errorf("room with id %s not found", id)
-	}
-
-	return nil
+ return r.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  var locked string
+  if err:=tx.NewRaw("SELECT id FROM rooms WHERE id=? FOR UPDATE",id).Scan(ctx,&locked);err!=nil{return err}
+  var protected bool
+  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM showtimes WHERE room_id=?) OR EXISTS(SELECT 1 FROM tickets t JOIN seats s ON s.id=t.seat_id WHERE s.room_id=?) OR EXISTS(SELECT 1 FROM booking_seats bs JOIN seats s ON s.id=bs.seat_id WHERE s.room_id=?)",id,id,id).Scan(ctx,&protected);err!=nil{return err}
+  if protected{return business.ErrLayoutProtected}
+  if _,err:=tx.ExecContext(ctx,"DELETE FROM seats WHERE room_id=?",id);err!=nil{return err}
+  _,err:=tx.NewDelete().Model((*entity.Room)(nil)).Where("id=?",id).Exec(ctx);return err
+ })
 }
 
 func (r *Repository) GetByID(ctx context.Context, id string) (*entity.Room, error) {
