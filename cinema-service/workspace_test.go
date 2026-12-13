@@ -34,6 +34,7 @@ func TestWorkspaceAnonymous(t *testing.T){
  id:="00000000-0000-4000-8000-000000000002"
  for _,tc:=range []struct{method,path string}{
   {"GET",p},{"GET",p+"/"+id},{"POST",p+"/"+id+"/rooms"},
+  {"GET",p+"/"+id+"/inventory"},{"PUT",p+"/"+id+"/inventory/"+id},
   {"GET",p+"/"+id+"/rooms/"+id+"/seats"},{"PATCH",p+"/"+id+"/rooms/"+id+"/seats/"+id},
   {"POST",p+"/"+id+"/showtimes"},{"DELETE",p+"/"+id+"/showtimes/"+id},
  }{
@@ -62,15 +63,18 @@ func TestWorkspaceAPIWithDB(t *testing.T){
  exec:=func(q string,args ...any){t.Helper();if _,err:=db.ExecContext(ctx,q,args...);err!=nil{t.Fatal(err)}}
  // Clean up before db.Close even on a fatal assertion.
  ids:=[]string{uuid.NewString(),uuid.NewString(),uuid.NewString()}
- a,b,movie:=uuid.NewString(),uuid.NewString(),uuid.NewString()
+ a,b,movie,product:=uuid.NewString(),uuid.NewString(),uuid.NewString(),uuid.NewString()
  defer func(){
   for _,q:=range []string{
+   "DELETE FROM cinema_setup_inventory_log WHERE branch_id IN (?,?)",
+   "DELETE FROM cinema_setup_inventory WHERE branch_id IN (?,?)",
    "DELETE FROM cinema_setup_showtimes WHERE branch_id IN (?,?)",
    "DELETE FROM cinema_setup_rooms WHERE branch_id IN (?,?)",
    "DELETE FROM cinema_room_plans WHERE branch_id IN (?,?)",
    "DELETE FROM staff_branch_assignments WHERE branch_id IN (?,?)",
    "DELETE FROM cinema_branches WHERE id IN (?,?)",
   }{if _,err:=db.ExecContext(ctx,q,a,b);err!=nil{t.Errorf("cleanup: %v",err)}}
+  if _,err:=db.ExecContext(ctx,"DELETE FROM concession_products WHERE id=?",product);err!=nil{t.Errorf("cleanup product: %v",err)}
   if _,err:=db.ExecContext(ctx,"DELETE FROM movies WHERE id=?",movie);err!=nil{t.Errorf("cleanup movie: %v",err)}
   for _,id:=range ids{if _,err:=db.ExecContext(ctx,"DELETE FROM users WHERE id=?",id);err!=nil{t.Errorf("cleanup user: %v",err)}}
  }()
@@ -85,6 +89,7 @@ func TestWorkspaceAPIWithDB(t *testing.T){
  for _,id:=range []string{a,b}{exec("INSERT INTO cinema_branches(id,code,name,status) VALUES(?,?,?,'DRAFT')",id,"T"+strings.ToUpper(id[:8]),"Workspace test")}
  exec("INSERT INTO staff_branch_assignments(user_id,branch_id) VALUES(?,?)",ids[1],a)
  exec("INSERT INTO movies(id,title,slug,duration,status,created_at) VALUES(?,?,?,120,'SHOWING',now())",movie,"Workspace test",movie)
+ exec("INSERT INTO concession_products(id,name,category,price,stock,active) VALUES(?,?,'DRINK',25000,17,true)",product,"Workspace test drink")
  secret:=[]byte("workspace-test-secret")
  s:=&server{db:db,secret:secret};router:=s.routes()
  request:=func(method,path,user string,body any,want int)json.RawMessage{
@@ -136,4 +141,25 @@ func TestWorkspaceAPIWithDB(t *testing.T){
  request("GET",base+"/"+a,manager,nil,403)
  request("POST",base+"/"+a+"/rooms",manager,p,403)
  request("DELETE",base+"/"+a+"/showtimes/"+st.ID,admin,nil,200)
+ // Inventory uses distinct branch balances and never writes live HQ001 stock.
+ inv:=inventoryEntry{Price:27000,Stock:45,Enabled:true,Revision:0,Reason:"initial setup"}
+ request("GET",base+"/"+a+"/inventory",customer,nil,403)
+ request("PUT",base+"/"+a+"/inventory/"+product,manager,inv,403)
+ request("PUT",base+"/"+legacyID+"/inventory/"+product,admin,inv,409)
+ request("PUT",base+"/"+a+"/inventory/"+product,admin,inv,200)
+ request("PUT",base+"/"+a+"/inventory/"+product,admin,inv,409)
+ inv.Stock=22;inv.Price=30000
+ request("PUT",base+"/"+b+"/inventory/"+product,admin,inv,200)
+ var got int
+ if err:=db.NewRaw("SELECT stock FROM concession_products WHERE id=?",product).Scan(ctx,&got);err!=nil||got!=17{t.Fatalf("legacy stock changed: %d %v",got,err)}
+ for _,tc:=range []struct{branch string;stock int}{{a,45},{b,22}}{
+  var data inventoryResponse
+  if err:=json.Unmarshal(request("GET",base+"/"+tc.branch+"/inventory",admin,nil,200),&data);err!=nil{t.Fatal(err)}
+  found:=false
+  for _,p:=range data.Products{if p.ID==product{found=true;if p.Stock!=tc.stock||p.Revision!=1{t.Fatalf("wrong inventory: %+v",p)}}}
+  if !found||len(data.Logs)!=1{t.Fatal("inventory or audit missing")}
+ }
+ inv.Revision=1;inv.Stock=-1
+ request("PUT",base+"/"+b+"/inventory/"+product,admin,inv,400)
+
 }
