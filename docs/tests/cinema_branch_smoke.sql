@@ -2,9 +2,9 @@
 BEGIN;
 DO $$
 DECLARE legacy constant text := '00000000-0000-4000-8000-000000000001';
-DECLARE draft constant text := '00000000-0000-4000-8000-000000000002';
-DECLARE test_room text := '00000000-0000-4000-8000-000000009999';
-DECLARE n integer;
+        draft constant text := '00000000-0000-4000-8000-000000000002';
+        test_room text := '00000000-0000-4000-8000-000000009999';
+        n integer;
 BEGIN
  IF (SELECT count(*) FROM cinema_branches WHERE status='ACTIVE') <> 1
    OR NOT EXISTS(SELECT 1 FROM cinema_branches WHERE id=legacy AND status='ACTIVE') THEN
