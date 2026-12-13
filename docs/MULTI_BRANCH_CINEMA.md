@@ -1,3 +1,7 @@
+# Cập nhật phạm vi voucher
+
+Xem [MULTI_BRANCH_VOUCHERS.md](MULTI_BRANCH_VOUCHERS.md) cho voucher theo chi nhánh và giới hạn kho cũ HQ001. Chưa kích hoạt đa rạp.
+
 # Cập nhật giai đoạn 3
 
 Xem [MULTI_BRANCH_SALES_FOUNDATION.md](MULTI_BRANCH_SALES_FOUNDATION.md) cho nền tảng booking và kho theo chi nhánh. HQ001 vẫn là rạp duy nhất mở bán.
