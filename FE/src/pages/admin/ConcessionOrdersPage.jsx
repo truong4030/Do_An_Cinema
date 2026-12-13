@@ -35,7 +35,6 @@ function CameraScanner({onCode,onClose}){
   start()
   return()=>{live=false;window.clearTimeout(timer);stream?.getTracks().forEach(track=>track.stop())}
   // The scanner session uses the callback from its initial render.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[])
  return <section className="border rounded p-3 mb-4"><video ref={video} playsInline muted className="max-h-64 mx-auto w-full"/>{error&&<p className="text-red-700">{error}</p>}<button className="border rounded px-3 py-2 mt-2" onClick={onClose}>Đóng camera</button></section>
 }
