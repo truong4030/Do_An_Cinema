@@ -107,7 +107,8 @@ func (h *handler) CreateSeat(c *gin.Context) {
 			return
 		}
 
-		response.ErrorWithMessage(c, "Failed to create seat")
+		if errors.Is(err,business.ErrSeatLayoutProtected){response.BadRequest(c,err.Error());return}
+ response.ErrorWithMessage(c, "Failed to create seat")
 		return
 	}
 
@@ -142,7 +143,8 @@ func (h *handler) UpdateSeat(c *gin.Context) {
 			return
 		}
 
-		response.ErrorWithMessage(c, "Failed to update seat")
+		if errors.Is(err,business.ErrSeatLayoutProtected){response.BadRequest(c,err.Error());return}
+ response.ErrorWithMessage(c, "Failed to update seat")
 		return
 	}
 
@@ -164,7 +166,8 @@ func (h *handler) DeleteSeat(c *gin.Context) {
 	}
 
 	if err := h.biz.DeleteSeat(c.Request.Context(), id); err != nil {
-		response.ErrorWithMessage(c, "Failed to delete seat")
+		if errors.Is(err,business.ErrSeatLayoutProtected){response.BadRequest(c,err.Error());return}
+ response.ErrorWithMessage(c, "Failed to delete seat")
 		return
 	}
 
