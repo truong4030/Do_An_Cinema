@@ -150,7 +150,8 @@ func (h *handler) DeleteRoom(c *gin.Context) {
 	}
 
 	if err := h.biz.DeleteRoom(c.Request.Context(), id); err != nil {
-		response.ErrorWithMessage(c, "Failed to delete room")
+		if errors.Is(err,business.ErrLayoutProtected){response.BadRequest(c,err.Error());return}
+ response.ErrorWithMessage(c, "Failed to delete room")
 		return
 	}
 
