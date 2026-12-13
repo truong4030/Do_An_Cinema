@@ -1,3 +1,4 @@
+import { cinemaService } from '../../services/cinemaService'
 import { useState, useEffect } from 'react'
 import {
   FaBars,
@@ -31,6 +32,14 @@ export default function AdminLayout({ children }) {
     JSON.parse(localStorage.getItem('adminUser') || '{}')
   )
   const userPermissions = adminUser?.permissions || []
+  const canWorkspace=adminUser.role==='admin'||userPermissions.includes('seat_manage')||userPermissions.includes('showtime_manage')
+  const [workspaceBranches,setWorkspaceBranches]=useState([])
+  const workspaceID=location.pathname.match(/^\/admin\/branch-workspace\/([^/]+)$/)?.[1]||''
+  useEffect(()=>{
+    let live=true
+    if(canWorkspace)cinemaService.workspaces().then(rows=>{if(live)setWorkspaceBranches(rows)}).catch(()=>{if(live)setWorkspaceBranches([])})
+    return()=>{live=false}
+  },[canWorkspace,adminUser?.id])
 
   // Auto-open/close sidebar based on screen size
   useEffect(() => {
@@ -65,6 +74,7 @@ export default function AdminLayout({ children }) {
   }
 
   const isItemVisible = (item) => {
+    if (item.workspaceOnly) return canWorkspace
     if (item.adminOnly) return adminUser.role === 'admin'
     if (!item.permission) return true
 
@@ -89,6 +99,7 @@ export default function AdminLayout({ children }) {
       icon: FaChartBar,
       permission: 'profile_view',
     },
+    {path:"/admin/branch-workspace", label:"Không gian chi nhánh", icon:FaDoorOpen, workspaceOnly:true},
     {path:"/admin/cinemas", label:"Quản lý chi nhánh", icon:FaDoorOpen, adminOnly:true},
     {path:"/admin/concessions", label:"Quản lý bỏng nước", icon:FaMoneyBillWave, permission:"concession_manage"},
     {path:"/admin/concession-orders", label:"Giao bỏng nước", icon:FaMoneyBillWave, permission:"concession_fulfill"},
@@ -107,19 +118,19 @@ export default function AdminLayout({ children }) {
     },
     {
       path: '/admin/rooms',
-      label: 'Phòng chiếu',
+      label: 'Phòng chiếu (HQ001)',
       icon: FaDoorOpen,
       permission: 'seat_manage',
     },
     {
       path: '/admin/seats',
-      label: 'Ghế ngồi',
+      label: 'Ghế ngồi (HQ001)',
       icon: FaCouch,
       permission: 'seat_manage',
     },
     {
       path: '/admin/showtimes',
-      label: 'Lịch chiếu',
+      label: 'Lịch chiếu (HQ001)',
       icon: FaClock,
       permission: 'showtime_manage',
     },
@@ -206,6 +217,10 @@ export default function AdminLayout({ children }) {
             </div>
 
             <div className="flex items-center gap-4">
+              {canWorkspace&&workspaceBranches.length>0&&<select aria-label="Mở không gian chi nhánh" title="Chuyển đến không gian thiết lập chi nhánh, không đổi phạm vi các chức năng bán hàng HQ001" className="hidden md:block max-w-48 rounded bg-slate-700 text-white px-2 py-1.5 text-sm border border-slate-500" value={workspaceID} onChange={e=>navigate('/admin/branch-workspace/'+e.target.value)}>
+                <option value="" disabled>Không gian chi nhánh</option>
+                {workspaceBranches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
+              </select>}
               <div className="flex items-center gap-2 px-3 py-1.5 bg-white/10 rounded-lg">
                 <FaUser className="text-sm text-blue-300" />
                 <span className="text-sm text-white">
