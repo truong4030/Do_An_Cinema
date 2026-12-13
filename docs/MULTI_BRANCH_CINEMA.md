@@ -1,3 +1,7 @@
+# Cập nhật giai đoạn 3
+
+Xem [MULTI_BRANCH_SALES_FOUNDATION.md](MULTI_BRANCH_SALES_FOUNDATION.md) cho nền tảng booking và kho theo chi nhánh. HQ001 vẫn là rạp duy nhất mở bán.
+
 # Cập nhật giai đoạn 2
 
 Xem [MULTI_BRANCH_WORKSPACE.md](MULTI_BRANCH_WORKSPACE.md) cho phạm vi đã triển khai sau giai đoạn 1. Tài liệu bên dưới mô tả baseline giai đoạn 1; gate mở bán vẫn giữ nguyên.
