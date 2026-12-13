@@ -236,8 +236,8 @@ export default function AdminLayout({ children }) {
             />
           )}
 
-          <div className="relative z-40 h-full bg-white flex flex-col">
-            <nav className="flex-1 min-h-0 overflow-y-auto py-6">
+          <div className="relative z-40 h-full bg-white">
+            <nav className="py-6">
               <div className="px-4 flex flex-col gap-1">
                 {navItems.map((item) => {
                   const IconComponent = item.icon
@@ -270,12 +270,6 @@ export default function AdminLayout({ children }) {
               </div>
             </nav>
 
-            <div className="shrink-0 p-4 bg-gray-50 border-t border-gray-200">
-              <div className="text-center text-xs text-gray-400">
-                <p className="m-0">HQ Cinema Admin v1.0</p>
-                <p className="mt-1 m-0">© 2026 All rights reserved</p>
-              </div>
-            </div>
           </div>
         </aside>
 
