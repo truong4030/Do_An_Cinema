@@ -86,6 +86,7 @@ func (h *handler) CreateRoom(c *gin.Context) {
 
 	room := req.ToRoom()
 	if err := h.biz.CreateRoom(c.Request.Context(), room); err != nil {
+		if errors.Is(err,business.ErrInvalidRoomData)||errors.Is(err,business.ErrLayoutProtected)||errors.Is(err,business.ErrRoomLayoutIncomplete){response.BadRequest(c,err.Error());return}
 		if errors.Is(err, business.ErrRoomNumberExists) {
 			response.BadRequest(c, "Room number already exists")
 			return
@@ -117,6 +118,7 @@ func (h *handler) UpdateRoom(c *gin.Context) {
 			response.NotFound(c, fmt.Errorf("room not found"))
 			return
 		}
+		if errors.Is(err,business.ErrInvalidRoomData)||errors.Is(err,business.ErrLayoutProtected)||errors.Is(err,business.ErrRoomLayoutIncomplete){response.BadRequest(c,err.Error());return}
 		if errors.Is(err, business.ErrRoomNumberExists) {
 			response.BadRequest(c, "Room number already exists")
 			return
