@@ -1,6 +1,8 @@
 import axios from 'axios'
 
 interface Voucher {
+    branch_scope?: string
+    branch_names?: string
     code: string
     name: string
     discount_type: string
@@ -28,6 +30,7 @@ const description = (v: Voucher) =>
     (v.max_discount ? ', tối đa ' + vnd(v.max_discount) : '') +
     ', đơn từ ' + vnd(v.min_order_amount) + ', tối thiểu ' + v.min_ticket_quantity + ' vé' +
     (v.target_type === 'NEW_CUSTOMER' ? ', dành cho đơn đầu tiên' : '') +
+    ', phạm vi: ' + (v.branch_scope === 'SELECTED' ? (v.branch_names || 'chi nhánh được chọn') : 'toàn hệ thống') +
     ', hết hạn ' + new Date(v.end_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
 
 // Live, read-only answers. Personal data is not persisted in the shared RAG cache
@@ -39,7 +42,7 @@ export async function adviseVoucher(question: string, authorization?: string, bo
     try {
         if (bookingId && authorization) {
             const response = await axios.get(base + '/api/v1/bookings/' + encodeURIComponent(bookingId) + '/checkout', { headers, timeout: 5000 })
-            const { booking, vouchers } = response.data.data as { booking: { original_amount: number; status: string; checkout_status: string; total_amount: number; expires_at: string; voucher_code: string }; vouchers: Voucher[] }
+            const { booking, vouchers } = response.data.data as { booking: { original_amount: number; concession_amount?: number; branch_name?: string; status: string; checkout_status: string; total_amount: number; expires_at: string; voucher_code: string }; vouchers: Voucher[] }
             if (booking.status !== 'PENDING' || Date.parse(booking.expires_at) <= Date.now()) return 'Đơn đặt vé này không còn chờ thanh toán. Bạn vui lòng chọn lại suất chiếu.'
             if (booking.checkout_status === 'CONFIRMED') return 'Đơn hàng đã được chốt' + (booking.voucher_code ? ' với mã '+booking.voucher_code : '') + ', số tiền phải trả là ' + vnd(booking.total_amount) + '.'
             const eligible = vouchers.filter(v => !v.reason && (v.discount_amount || 0) > 0).sort((a,b) => (b.discount_amount || 0)-(a.discount_amount || 0))
@@ -49,7 +52,7 @@ export async function adviseVoucher(question: string, authorization?: string, bo
             const best = eligible[0]
             if (!best) return 'Bạn chưa có voucher hợp lệ cho đơn này. Bạn có thể xem các ưu đãi tại trang Ưu đãi hoặc tiếp tục không dùng voucher.'
             const saving = best.discount_amount || 0
-            return 'Voucher tốt nhất trong kho của bạn là ' + best.code + ', giảm ' + vnd(saving) + '. Số tiền dự kiến phải trả: ' + vnd(booking.original_amount-saving) + '. Bạn có thể tự chọn mã tại trang xác nhận đơn. Kết quả sẽ được kiểm tra lại khi xác nhận.'
+            return 'Voucher tốt nhất trong kho của bạn là ' + best.code + ', giảm ' + vnd(saving) + '. Số tiền dự kiến phải trả: ' + vnd(booking.original_amount-saving+(booking.concession_amount||0)) + '. Chi nhánh: ' + (booking.branch_name || 'theo đơn đặt vé') + '. Bạn có thể tự chọn mã tại trang xác nhận đơn. Kết quả sẽ được kiểm tra lại khi xác nhận.'
         }
         const personal = /cua toi|cua minh|da luu|da nhan|kho|sap het han|tot nhat|phu hop/.test(q)
         if (personal && !authorization) return 'Bạn cần đăng nhập để tôi kiểm tra voucher cá nhân.'
