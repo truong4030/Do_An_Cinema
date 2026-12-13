@@ -17,6 +17,8 @@ func CreateConcessionTables(ctx context.Context, db *bun.DB) error {
  "CREATE TABLE IF NOT EXISTS concession_order_items (booking_id text NOT NULL REFERENCES concession_orders(booking_id) ON DELETE CASCADE, product_id text NOT NULL REFERENCES concession_products(id), name text NOT NULL, unit_price bigint NOT NULL CHECK(unit_price>0), quantity int NOT NULL CHECK(quantity>0), PRIMARY KEY(booking_id,product_id))",
  "CREATE TABLE IF NOT EXISTS concession_stock_log (id bigserial PRIMARY KEY, product_id text NOT NULL REFERENCES concession_products(id), delta int NOT NULL, reason text NOT NULL, booking_id text, actor_id text, created_at timestamptz NOT NULL DEFAULT now())",
  "CREATE INDEX IF NOT EXISTS concession_orders_status_idx ON concession_orders(status)",
+ "CREATE TABLE IF NOT EXISTS concession_print_logs (id bigserial PRIMARY KEY, booking_id text NOT NULL REFERENCES bookings(id), ticket_ids jsonb NOT NULL DEFAULT '[]'::jsonb, print_type text NOT NULL CHECK(print_type IN ('MOVIE','CONCESSION','ALL')), actor_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
+ "CREATE INDEX IF NOT EXISTS concession_print_logs_booking_idx ON concession_print_logs(booking_id,created_at DESC)",
  "INSERT INTO concession_products(id,name,category,description,price,stock,active,legacy_catalog_id) SELECT 'legacy-'||id::text,name,'COMBO',description,round(price)::bigint,0,false,id::text FROM chatbot_catalog_items WHERE item_type='combo' AND price>=1 AND price<=10000000 ON CONFLICT(legacy_catalog_id) DO NOTHING",
  } {if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
  return nil
@@ -24,7 +26,7 @@ func CreateConcessionTables(ctx context.Context, db *bun.DB) error {
 }
 
 func DropConcessionTables(ctx context.Context, db *bun.DB) error {
- _,err:=db.ExecContext(ctx,"DROP TABLE IF EXISTS concession_stock_log, concession_order_items, concession_orders, concession_products")
+ _,err:=db.ExecContext(ctx,"DROP TABLE IF EXISTS concession_print_logs, concession_stock_log, concession_order_items, concession_orders, concession_products")
  return err
 }
 
