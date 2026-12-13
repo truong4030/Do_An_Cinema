@@ -11,6 +11,8 @@ func CreateCinemaLivePromotion(ctx context.Context,db *bun.DB)error{
   for _,q:=range []string{
    `SET LOCAL lock_timeout='10s'`,
    `ALTER TABLE rooms ADD COLUMN IF NOT EXISTS branch_id text NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001'`,
+   `UPDATE rooms SET branch_id='00000000-0000-4000-8000-000000000001' WHERE branch_id IS NULL`,
+   `ALTER TABLE rooms ALTER COLUMN branch_id SET DEFAULT '00000000-0000-4000-8000-000000000001', ALTER COLUMN branch_id SET NOT NULL`,
    `DO $scope$ BEGIN
      IF EXISTS(SELECT 1 FROM rooms r LEFT JOIN cinema_room_branches m ON m.room_id=r.id WHERE m.room_id IS NULL OR m.branch_id<>r.branch_id)
      THEN RAISE EXCEPTION 'Room mapping mismatch; review before promotion'; END IF;
@@ -101,6 +103,7 @@ func CreateCinemaLivePromotion(ctx context.Context,db *bun.DB)error{
    `CREATE TRIGGER cinema_guard_room_mapping_trigger BEFORE UPDATE OR DELETE ON cinema_room_branches FOR EACH ROW EXECUTE FUNCTION cinema_guard_room_mapping()`,
    `CREATE OR REPLACE FUNCTION cinema_guard_promotion_seal() RETURNS trigger LANGUAGE plpgsql AS $seal$
    BEGIN
+    PERFORM 1 FROM cinema_branches WHERE id=OLD.branch_id FOR UPDATE;
     IF EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=OLD.branch_id) THEN
      RAISE EXCEPTION 'Promoted preparation cannot be reopened' USING ERRCODE='23514';
     END IF;
@@ -108,6 +111,19 @@ func CreateCinemaLivePromotion(ctx context.Context,db *bun.DB)error{
    END; $seal$`,
    `DROP TRIGGER IF EXISTS cinema_guard_promotion_seal_trigger ON cinema_branch_preparations`,
    `CREATE TRIGGER cinema_guard_promotion_seal_trigger BEFORE UPDATE OR DELETE ON cinema_branch_preparations FOR EACH ROW EXECUTE FUNCTION cinema_guard_promotion_seal()`,
+   `CREATE OR REPLACE FUNCTION cinema_guard_promotion_manifest() RETURNS trigger LANGUAGE plpgsql AS $manifest$
+   BEGIN
+    IF TG_OP='DELETE' THEN
+     RAISE EXCEPTION 'Promotion manifest cannot be deleted' USING ERRCODE='23514';
+    END IF;
+    IF OLD.completed_at IS NOT NULL OR NEW.completed_at IS NULL OR
+       (NEW.branch_id,NEW.promoted_by,NEW.promoted_at,NEW.room_count,NEW.seat_count,NEW.showtime_count) IS DISTINCT FROM
+       (OLD.branch_id,OLD.promoted_by,OLD.promoted_at,OLD.room_count,OLD.seat_count,OLD.showtime_count)
+    THEN RAISE EXCEPTION 'Promotion manifest is immutable' USING ERRCODE='23514'; END IF;
+    RETURN NEW;
+   END; $manifest$`,
+   `DROP TRIGGER IF EXISTS cinema_guard_promotion_manifest_trigger ON cinema_branch_promotions`,
+   `CREATE TRIGGER cinema_guard_promotion_manifest_trigger BEFORE UPDATE OR DELETE ON cinema_branch_promotions FOR EACH ROW EXECUTE FUNCTION cinema_guard_promotion_manifest()`,
    `CREATE OR REPLACE FUNCTION cinema_promote_prepared_branch(bid text,actor text) RETURNS void LANGUAGE plpgsql AS $promote$
    DECLARE rc int; sc int; tc int; st text;
    BEGIN
@@ -155,7 +171,8 @@ func DropCinemaLivePromotion(ctx context.Context,db *bun.DB)error{
   for _,q:=range []string{
    "DROP TRIGGER IF EXISTS cinema_guard_promotion_seal_trigger ON cinema_branch_preparations",
    "DROP TRIGGER IF EXISTS cinema_guard_room_mapping_trigger ON cinema_room_branches",
-   "DROP FUNCTION IF EXISTS cinema_promote_prepared_branch(text,text), cinema_guard_promotion_seal(), cinema_guard_unopened_assets(), cinema_guard_room_mapping()",
+   "DROP TRIGGER IF EXISTS cinema_guard_promotion_manifest_trigger ON cinema_branch_promotions",
+   "DROP FUNCTION IF EXISTS cinema_promote_prepared_branch(text,text), cinema_guard_promotion_seal(), cinema_guard_unopened_assets(), cinema_guard_room_mapping(), cinema_guard_promotion_manifest()",
    "DROP TABLE IF EXISTS cinema_branch_promotions",
    "ALTER TABLE cinema_room_branches DROP CONSTRAINT IF EXISTS cinema_room_mapping_match_fk",
    "ALTER TABLE rooms DROP CONSTRAINT IF EXISTS cinema_rooms_branch_fk",
