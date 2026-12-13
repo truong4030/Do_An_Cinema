@@ -10,6 +10,8 @@ import (
 	"movie-service/middleware"
 
 	"github.com/gin-gonic/gin"
+ "github.com/samber/do"
+ "github.com/uptrace/bun"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli/v2"
 )
@@ -34,6 +36,10 @@ func ServeAPI() *cli.Command {
 
 func startRouteV1(group *gin.RouterGroup) {
 	i := container.NewContainer()
+ db,err:=do.Invoke[*bun.DB](i)
+ if err!=nil{panic(err)}
+ manageSeats:=middleware.RequireCinemaPermission(db,"seat_manage")
+ manageShowtimes:=middleware.RequireCinemaPermission(db,"showtime_manage")
 
 	movieApi, err := rest.NewAPI(i)
 	if err != nil {
@@ -77,35 +83,35 @@ func startRouteV1(group *gin.RouterGroup) {
 	rooms := group.Group("/rooms")
 	{
 		rooms.GET("", roomApi.GetRooms)
-		rooms.POST("", roomApi.CreateRoom)
+		rooms.POST("", manageSeats, roomApi.CreateRoom)
 		rooms.GET("/:id", roomApi.GetRoomById)
-		rooms.PUT("/:id", roomApi.UpdateRoom)
-		rooms.DELETE("/:id", roomApi.DeleteRoom)
-		rooms.PATCH("/:id/status", roomApi.UpdateRoomStatus)
+		rooms.PUT("/:id", manageSeats, roomApi.UpdateRoom)
+		rooms.DELETE("/:id", manageSeats, roomApi.DeleteRoom)
+		rooms.PATCH("/:id/status", manageSeats, roomApi.UpdateRoomStatus)
 	}
 
 	// Seat endpoints
 	seats := group.Group("/seats")
 	{
 		seats.GET("", seatApi.GetSeats)
-		seats.POST("", seatApi.CreateSeat)
+		seats.POST("", manageSeats, seatApi.CreateSeat)
 		seats.GET("/locked", seatApi.GetLockedSeats)
 		seats.GET("/:id", seatApi.GetSeatById)
-		seats.PUT("/:id", seatApi.UpdateSeat)
-		seats.DELETE("/:id", seatApi.DeleteSeat)
-		seats.PATCH("/:id/status", seatApi.UpdateSeatStatus)
+		seats.PUT("/:id", manageSeats, seatApi.UpdateSeat)
+		seats.DELETE("/:id", manageSeats, seatApi.DeleteSeat)
+		seats.PATCH("/:id/status", manageSeats, seatApi.UpdateSeatStatus)
 	}
 
 	// Showtime endpoints
 	showtimes := group.Group("/showtimes")
 	{
 		showtimes.GET("", showtimeApi.GetShowtimes)
-		showtimes.POST("", showtimeApi.CreateShowtime)
+		showtimes.POST("", manageShowtimes, showtimeApi.CreateShowtime)
 		showtimes.GET("/upcoming", showtimeApi.GetUpcomingShowtimes)
 		showtimes.GET("/:id", showtimeApi.GetShowtimeById)
-		showtimes.PUT("/:id", showtimeApi.UpdateShowtime)
-		showtimes.DELETE("/:id", showtimeApi.DeleteShowtime)
-		showtimes.PATCH("/:id/status", showtimeApi.UpdateShowtimeStatus)
+		showtimes.PUT("/:id", manageShowtimes, showtimeApi.UpdateShowtime)
+		showtimes.DELETE("/:id", manageShowtimes, showtimeApi.DeleteShowtime)
+		showtimes.PATCH("/:id/status", manageShowtimes, showtimeApi.UpdateShowtimeStatus)
 	}
 
 	// News endpoints
