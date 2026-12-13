@@ -30,7 +30,7 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
     FROM tickets t JOIN cinema_booking_branches x ON x.booking_id=t.booking_id`,
    // The seat row serializes competing inserts even if Redis is empty or expired.
    `CREATE OR REPLACE FUNCTION cinema_guard_seat_claim() RETURNS trigger LANGUAGE plpgsql AS $claim$
-   DECLARE show_id text; bk_status text;
+   DECLARE show_id text; bk_status text; expected_price numeric; seat_label text;
    BEGIN
     IF TG_OP='UPDATE' THEN
      IF (NEW.booking_id,NEW.seat_id,NEW.seat_number,NEW.price) IS DISTINCT FROM (OLD.booking_id,OLD.seat_id,OLD.seat_number,OLD.price) THEN
@@ -39,7 +39,11 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
      RETURN NEW;
     END IF;
     SELECT showtime_id,status INTO STRICT show_id,bk_status FROM bookings WHERE id=NEW.booking_id;
-    PERFORM id FROM seats WHERE id=NEW.seat_id FOR UPDATE;
+    SELECT round(st.base_price*CASE s.seat_type WHEN 'REGULAR' THEN 1 WHEN 'VIP' THEN 1.5 WHEN 'COUPLE' THEN 2.5 END,2),
+      s.row_number||s.seat_number INTO expected_price,seat_label
+      FROM seats s JOIN showtimes st ON st.room_id=s.room_id AND st.id=show_id WHERE s.id=NEW.seat_id AND s.status='AVAILABLE' FOR UPDATE OF s;
+    IF expected_price IS NULL OR expected_price<=0 OR NEW.price<>expected_price OR NEW.seat_number<>seat_label
+    THEN RAISE EXCEPTION 'Invalid seat price, label or availability' USING ERRCODE='23514'; END IF;
     IF bk_status IN ('PENDING','CONFIRMED') AND (
      EXISTS(SELECT 1 FROM booking_seats bs JOIN bookings b ON b.id=bs.booking_id WHERE bs.seat_id=NEW.seat_id AND b.showtime_id=show_id AND b.id<>NEW.booking_id AND b.status IN ('PENDING','CONFIRMED'))
      OR EXISTS(SELECT 1 FROM tickets t WHERE t.seat_id=NEW.seat_id AND t.showtime_id=show_id AND t.booking_id<>NEW.booking_id)
