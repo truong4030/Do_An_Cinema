@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import { FaArrowLeft } from 'react-icons/fa'
 import ConcessionPicker from '../../components/concession/ConcessionPicker'
+import ConcessionReceipt from '../../components/concession/ConcessionReceipt'
 import AdminLayout from '../../components/admin/AdminLayout'
 import PaymentMethods from '../../components/payment/PaymentMethods'
 import { bookingService } from '../../services/bookingService'
@@ -144,6 +145,7 @@ const BoxOfficePaymentPage = () => {
             onPaymentSuccess={handlePaymentSuccess}
             theme="light"
           />}
+          {cartReady && <ConcessionReceipt bookingId={bookingId} light />}
 
           {booking && (
             <div className="mt-8 bg-white rounded-xl shadow-lg p-6 border border-gray-200">

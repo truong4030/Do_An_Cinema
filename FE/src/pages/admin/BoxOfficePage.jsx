@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { FaArrowLeft, FaArrowRight, FaCheck, FaFilm, FaCouch, FaCheckCircle, FaTicketAlt } from 'react-icons/fa'
 import AdminLayout from '../../components/admin/AdminLayout'
+import ConcessionReceipt from '../../components/concession/ConcessionReceipt'
 import SeatGrid from '../../components/SeatGrid'
 import { movieService } from '../../services/movieService'
 import { showtimeService } from '../../services/showtimeApi'
@@ -287,6 +288,7 @@ const BoxOfficePage = () => {
                 </div>
               </div>
             )}
+            {bookingResult?.id && <ConcessionReceipt bookingId={bookingResult.id} light />}
 
             <div className="flex flex-wrap justify-center gap-4">
               {bookingResult?.id && (

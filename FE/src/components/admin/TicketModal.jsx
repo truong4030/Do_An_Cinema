@@ -1,13 +1,41 @@
+import { useEffect, useState } from 'react'
 import { FaTimes, FaTicketAlt, FaFilm, FaClock } from 'react-icons/fa'
 import { formatCurrency } from '../../utils/formatters'
 import { printTicket } from '../../utils/printTicket'
+import { concessionService } from '../../services/concessionService'
 
 export default function TicketModal({ ticket, isOpen, onClose }) {
+  const [concessionOrder, setConcessionOrder] = useState(null)
+  const [concessionError, setConcessionError] = useState('')
+
+  useEffect(() => {
+    if (!isOpen || !ticket?.booking_id) {
+      setConcessionOrder(null)
+      setConcessionError('')
+      return
+    }
+
+    let active = true
+    setConcessionOrder(null)
+    setConcessionError('')
+    concessionService.order(ticket.booking_id)
+      .then((order) => {
+        if (active) setConcessionOrder(order)
+      })
+      .catch((error) => {
+        if (active) setConcessionError(error.response?.data?.message || 'Không thể tải thông tin bắp nước.')
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isOpen, ticket?.booking_id])
+
   if (!isOpen || !ticket) return null
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
     try {
-      printTicket(ticket)
+      await printTicket(ticket, concessionOrder)
     } catch (error) {
       window.alert(error.message || 'Không thể mở cửa sổ in vé.')
     }
@@ -79,6 +107,10 @@ export default function TicketModal({ ticket, isOpen, onClose }) {
               Thời gian in: {new Date().toLocaleString('vi-VN')}
             </p>
           </div>
+
+          {concessionError && (
+            <p role="alert" className="mt-4 text-sm text-red-600">{concessionError}</p>
+          )}
 
           {/* Action Buttons */}
           <div className="flex gap-3 mt-6">

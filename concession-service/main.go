@@ -189,11 +189,17 @@ func(s *server)reconcile(ctx context.Context)error{
  return s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
  // All reservation mutations lock booking first, then order, then products.
  var ids []string
- if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.status='RESERVED' AND (b.status='CANCELLED' OR EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
+ if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.status IN ('RESERVED','PAID') AND (b.status='CANCELLED' OR EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
  for _,id:=range ids{
- var completed bool;if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id=? AND status='COMPLETED')",id).Scan(ctx,&completed);err!=nil{return err}
+ var completed bool;if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount>=b.total_amount)",id).Scan(ctx,&completed);err!=nil{return err}
  if completed{if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='PAID',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total>0",id);err!=nil{return err};if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total=0",id);err!=nil{return err};continue}
- o,err:=getOrder(ctx,tx,id);if err!=nil{return err};if o.Status!="RESERVED"{continue}
+ o,err:=getOrder(ctx,tx,id);if err!=nil{return err}
+ var bookingStatus string;if err:=tx.NewRaw("SELECT status FROM bookings WHERE id=?",id).Scan(ctx,&bookingStatus);err!=nil{return err}
+ if bookingStatus!="CANCELLED"{
+  if o.Status=="PAID"{if _,err=tx.ExecContext(ctx,"UPDATE concession_orders SET status='RESERVED',updated_at=now() WHERE booking_id=? AND status='PAID'",id);err!=nil{return err}}
+  continue
+ }
+ if o.Status!="RESERVED"&&o.Status!="PAID"{continue}
  for _,v:=range o.Items{
  if _,err=tx.ExecContext(ctx,"UPDATE concession_products SET stock=stock+?,updated_at=now() WHERE id=?",v.Quantity,v.ProductID);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,booking_id) VALUES(?,?,'RELEASE',?)",v.ProductID,v.Quantity,id);err!=nil{return err}
