@@ -238,6 +238,8 @@ func (s *BookingService) CreateBooking(ctx context.Context, userId string, showt
 		}
 		seen[id] = true
 	}
+	// Reject a seat from another room before acquiring Redis locks.
+ if err:=validateBookingScope(ctx,s.db,showtimeId,seatIds);err!=nil{return nil,err}
 	if err := s.checkSeatAvailability(ctx, showtimeId, seatIds, userId); err != nil {
 		return nil, err
 	}
@@ -263,6 +265,8 @@ func (s *BookingService) CreateBooking(ctx context.Context, userId string, showt
 		return nil, ErrInvalidBookingData
 	}
 	for _, seat := range seatsWithPrice.Data {
+        if !seen[seat.SeatId]{return nil,ErrInvalidBookingData}
+        delete(seen,seat.SeatId)
 		if !seat.Available {
 			return nil, fmt.Errorf("seat %s (%s) is not available", seat.SeatNumber, seat.SeatId)
 		}
@@ -302,13 +306,18 @@ func (s *BookingService) CreateBooking(ctx context.Context, userId string, showt
 	}
 
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		// Repeat the scope check on the primary in the same transaction as the booking.
+        // Hold row locks until the booking and its seat snapshots have been saved.
+        if err:=validateBookingScope(ctx,tx,showtimeId,seatIds);err!=nil{return err}
 		if err := datastore.CreateBooking(ctx, tx, booking); err != nil {
 			return err
 		}
 		for _, seat := range seatsWithPrice.Data {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO booking_seats(booking_id,seat_id,seat_number,price) SELECT ?,id,row_number || seat_number,? FROM seats WHERE id=?", booking.Id, seat.Price, seat.SeatId); err != nil {
-				return err
-			}
+			result, err := tx.ExecContext(ctx, "INSERT INTO booking_seats(booking_id,seat_id,seat_number,price) SELECT ?,id,row_number || seat_number,? FROM seats WHERE id=?", booking.Id, seat.Price, seat.SeatId)
+            if err != nil {return err}
+            n,err:=result.RowsAffected()
+            if err!=nil{return err}
+            if n!=1{return ErrInvalidBookingData}
 		}
 		return datastore.CreateOutboxEvent(ctx, tx, models.EventTypeBookingCreated, eventData)
 	})
