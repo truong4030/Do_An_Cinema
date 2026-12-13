@@ -18,7 +18,9 @@ var (
 	ErrInvalidStatusTransition = fmt.Errorf("invalid status transition")
 	ErrRoomNotFound            = fmt.Errorf("room not found")
 	ErrRoomNumberExists        = fmt.Errorf("room number already exists")
-	ErrRoomNotActive           = fmt.Errorf("room is not in ACTIVE status")
+	ErrLayoutProtected = fmt.Errorf("không thể thay đổi sơ đồ phòng đã có ghế hoặc dữ liệu liên quan")
+ ErrRoomLayoutIncomplete = fmt.Errorf("phòng chưa có đủ ghế theo sức chứa")
+ ErrRoomNotActive           = fmt.Errorf("room is not in ACTIVE status")
 )
 
 type RoomBiz interface {
@@ -32,6 +34,7 @@ type RoomBiz interface {
 }
 
 type RoomRepository interface {
+ RepairLayout(ctx context.Context,id string,initialize bool)error
 	GetByID(ctx context.Context, id string) (*entity.Room, error)
 	GetMany(ctx context.Context, limit, offset int, search string, roomType entity.RoomType, status entity.RoomStatus) ([]*entity.Room, error)
 	GetTotalCount(ctx context.Context, search string, roomType entity.RoomType, status entity.RoomStatus) (int, error)
@@ -78,11 +81,7 @@ func NewBusiness(i *do.Injector) (RoomBiz, error) {
 }
 
 func (b *business) GetRoomById(ctx context.Context, id string) (*entity.Room, error) {
-	callback := func() (*entity.Room, error) {
-		return b.repository.GetByID(ctx, id)
-	}
-
-	room, err := caching.UseCacheWithRO(ctx, b.roCache, b.cache, redisRoomDetail(id), CACHE_TTL_1_HOUR, callback)
+	room, err := b.repository.GetByID(ctx,id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrRoomNotFound
@@ -148,6 +147,12 @@ func (b *business) UpdateRoom(ctx context.Context, id string, updates *entity.Up
 		return fmt.Errorf("failed to get room: %w", err)
 	}
 
+ if updates.InitializeSeats||updates.SyncCapacity {
+  if (updates.InitializeSeats&&updates.SyncCapacity)||updates.RoomNumber!=nil||updates.Capacity!=nil||updates.RoomType!=nil||updates.Status!=nil{return ErrInvalidRoomData}
+  if err:=b.repository.RepairLayout(ctx,id,updates.InitializeSeats);err!=nil{return err}
+  b.clearCacheForRoom(ctx,id)
+  return nil
+ }
 	if updates.RoomNumber != nil {
 		exists, err := b.repository.ExistsByRoomNumber(ctx, *updates.RoomNumber, id)
 		if err != nil {
@@ -212,6 +217,7 @@ func (b *business) UpdateRoomStatus(ctx context.Context, id string, status entit
 	}
 
 	room.Status = status
+ if !room.IsValid(){return ErrInvalidRoomData}
 
 	if err = b.repository.Update(ctx, room); err != nil {
 		return fmt.Errorf("failed to update room status: %w", err)
@@ -235,6 +241,7 @@ func (b *business) ValidateRoomForShowtime(ctx context.Context, roomId string) e
 	if room.Status != entity.RoomStatusActive {
 		return ErrRoomNotActive
 	}
+ if room.ActualSeats<1||room.ActualSeats!=room.Capacity{return ErrRoomLayoutIncomplete}
 
 	return nil
 }
