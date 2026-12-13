@@ -51,6 +51,7 @@ func (r *Repository) Create(ctx context.Context, room *entity.Room) error {
  return r.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
   if _,err:=tx.NewInsert().Model(room).Exec(ctx);err!=nil{return err}
   if err:=insertSeats(ctx,tx,room);err!=nil{return err}
+  room.BranchID="00000000-0000-4000-8000-000000000001"
   room.ActualSeats=room.Capacity
   return nil
  })
