@@ -107,8 +107,9 @@ func (h *BookingHandler) CreateBooking(c echo.Context) error {
 
 	booking, err := bookingService.CreateBooking(c.Request().Context(), userId, request.ShowtimeId, request.SeatIds, request.TotalAmount, models.BookingType(bookingType))
 	if err != nil {
-		if errors.Is(err, services.ErrInvalidBookingData) {
-			return response.BadRequest(c, "Thông tin đặt vé không hợp lệ: kiểm tra suất chiếu và ghế thuộc đúng phòng, còn khả dụng.")
+		if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+        if errors.Is(err, services.ErrInvalidBookingData) {
+			return response.BadRequest(c, "Thông tin đặt vé không hợp lệ: kiểm tra suất chiếu, ghế và giá vé.")
 		}
 
 		if errors.Is(err, services.ErrSeatAlreadyBooked) {
@@ -145,10 +146,10 @@ func (h *BookingHandler) GetBookingByID(c echo.Context) error {
 	}
 
 	uid, _ := c.Get("user_id").(string)
-	role, _ := c.Get("userRole").(string)
-	if uid != booking.UserId && role != "admin" && role != "ticket_staff" && role != "manager_staff" {
-		return response.Forbidden(c, "Booking does not belong to you")
-	}
+	if err=bookingService.AuthorizeBookingRead(c.Request().Context(),booking,uid);err!=nil{
+        if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+        return response.ErrorWithMessage(c,"Failed to authorize booking")
+    }
 	return response.SuccessWithMessage(c, "Booking fetched successfully", booking)
 }
 
