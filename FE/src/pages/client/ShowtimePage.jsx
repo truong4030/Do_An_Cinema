@@ -11,17 +11,27 @@ import {
 import { Link, useSearchParams } from 'react-router-dom'
 import Header from '../../components/Header'
 import { movieService } from '../../services/movieService'
-import { showtimeService } from '../../services/showtimeApi'
+import { cinemaService } from '../../services/cinemaService'
+import { errorText } from '../../services/concessionService'
+
+const vnDate = (date = new Date()) => new Date(date.getTime()+7*3600000).toISOString().slice(0,10)
 
 export default function ShowtimePage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [branches, setBranches] = useState([])
+  const [branchLoading, setBranchLoading] = useState(true)
+  const [branchError, setBranchError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const requestedBranch = searchParams.get('branch_id')
+  const selectedBranch = requestedBranch || branches[0]?.id || ''
+  const branchValid = branches.some(b => b.id === selectedBranch)
   const [showtimes, setShowtimes] = useState([])
   const [movies, setMovies] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [currentPage, setCurrentPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0])
+  const [selectedDate, setSelectedDate] = useState(vnDate())
   const [selectedMovie, setSelectedMovie] = useState('')
   const [selectedFormat, setSelectedFormat] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
@@ -30,12 +40,11 @@ export default function ShowtimePage() {
   // Get today and next 7 days for date selection
   const getAvailableDates = () => {
     const dates = []
-    const today = new Date()
+    const today = new Date(vnDate()+'T00:00:00+07:00')
     for (let i = 0; i < 7; i++) {
-      const date = new Date(today)
-      date.setDate(today.getDate() + i)
+      const date = new Date(today.getTime()+i*86400000)
       dates.push({
-        value: date.toISOString().split('T')[0],
+        value: vnDate(date),
         label:
           i === 0
             ? 'Hôm nay'
@@ -43,6 +52,7 @@ export default function ShowtimePage() {
               ? 'Ngày mai'
               : date.toLocaleDateString('vi-VN', {
                   weekday: 'short',
+                  timeZone: 'Asia/Ho_Chi_Minh',
                   day: '2-digit',
                   month: '2-digit',
                 }),
@@ -56,11 +66,12 @@ export default function ShowtimePage() {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
+      timeZone: 'Asia/Ho_Chi_Minh',
     })
   }
 
   const formatDate = (dateTimeString) => {
-    return new Date(dateTimeString).toLocaleDateString('vi-VN')
+    return new Date(dateTimeString).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})
   }
 
   const formatPrice = (price) => {
@@ -99,40 +110,40 @@ export default function ShowtimePage() {
     return statusLabels[status] || status
   }
 
-  const fetchShowtimes = async () => {
-    try {
-      setLoading(true)
-      setError(null)
+  useEffect(() => {
+    let live = true
+    setBranchLoading(true)
+    setBranchError('')
+    cinemaService.listPublic().then(rows=>{if(live)setBranches(rows||[])})
+      .catch(err=>{if(live){setBranches([]);setBranchError(errorText(err))}})
+      .finally(()=>{if(live)setBranchLoading(false)})
+    return ()=>{live=false}
+  },[retry])
 
-      const dateTo = new Date(selectedDate)
-      dateTo.setDate(dateTo.getDate() + 1)
-
-      const response = await showtimeService.getShowtimes(
-        currentPage,
-        12, // Show 12 showtimes per page
-        searchTerm,
-        selectedMovie,
-        '', // roomId
-        selectedFormat,
-        'SCHEDULED', // Only show scheduled showtimes
-        selectedDate,
-        dateTo.toISOString().split('T')[0],
-        true, // excludeEnded - only show showtimes that haven't ended
-      )
-
-      if (response.data) {
-        setShowtimes(response.data.data || [])
-        if (response.data.paging) {
-          setTotalPages(Math.ceil(response.data.paging.total / response.data.paging.size))
-        }
-      }
-    } catch (err) {
-      console.error('Error fetching showtimes:', err)
-      setError('Không thể tải lịch chiếu. Vui lòng thử lại.')
-    } finally {
+  useEffect(() => {
+    let live=true
+    setShowtimes([])
+    setError(null)
+    if(branchLoading){setLoading(true);return ()=>{live=false}}
+    if(branchError||!branchValid){
       setLoading(false)
+      setError(branchError||(requestedBranch?'Chi nhánh chưa mở bán hoặc không tồn tại. Vui lòng chọn rạp khác.':'Chưa có rạp mở bán.'))
+      return ()=>{live=false}
     }
-  }
+    setLoading(true)
+    cinemaService.showtimes({
+      branch_id:selectedBranch,date:selectedDate,page:currentPage,
+      movie_id:selectedMovie,format:selectedFormat,search:searchTerm,
+    }).then(data=>{
+      if(!live)return
+      const pages=Math.max(1,Math.ceil(data.total/data.size))
+      setTotalPages(pages)
+      if(currentPage>pages){setCurrentPage(pages);return}
+      setShowtimes(data.showtimes||[])
+    }).catch(err=>{if(live)setError(errorText(err))})
+      .finally(()=>{if(live)setLoading(false)})
+    return ()=>{live=false}
+  },[branchLoading,branchError,branchValid,requestedBranch,selectedBranch,selectedDate,currentPage,selectedMovie,selectedFormat,searchTerm,retry])
 
   const fetchMovies = async () => {
     try {
@@ -149,14 +160,15 @@ export default function ShowtimePage() {
     fetchMovies()
     // Check if movie_id is in URL query parameters
     const movieId = searchParams.get('movie_id')
-    if (movieId) {
-      setSelectedMovie(movieId)
-    }
+    setSelectedMovie(movieId || '')
+    setCurrentPage(1)
   }, [searchParams])
 
-  useEffect(() => {
-    fetchShowtimes()
-  }, [currentPage, selectedDate, selectedMovie, selectedFormat, searchTerm])
+  const handleBranchChange = id => {
+    setShowtimes([])
+    setCurrentPage(1)
+    setSearchParams(prev=>{const next=new URLSearchParams(prev);next.set('branch_id',id);return next})
+  }
 
   const handleDateChange = (date) => {
     setSelectedDate(date)
@@ -206,6 +218,14 @@ export default function ShowtimePage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 py-8">
+        <section className="mb-8 bg-gray-900/80 border border-gray-800 rounded-2xl p-5">
+          <label className="block text-xl font-semibold text-white mb-3" htmlFor="cinema-branch">Chọn rạp chiếu</label>
+          <select id="cinema-branch" className="w-full max-w-xl bg-gray-800 border border-gray-600 text-white px-3 py-2 rounded-lg" value={branchValid?selectedBranch:''} disabled={branchLoading||!branches.length} onChange={e=>handleBranchChange(e.target.value)}>
+            <option value="" disabled>{branchLoading?'Đang tải rạp…':'Chọn chi nhánh đang mở bán'}</option>
+            {branches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
+          </select>
+          <p className="text-sm text-gray-400 mt-2">Chỉ hiển thị suất chiếu của rạp đã chọn.</p>
+        </section>
         {/* Date Selection */}
         <div className="mb-8 bg-gray-900/80 border border-gray-800 rounded-2xl p-5 shadow-xl">
           <h2 className="text-xl font-semibold text-white mb-4 flex items-center">
@@ -309,7 +329,7 @@ export default function ShowtimePage() {
           <div className="text-center py-12">
             <p className="text-red-400 text-lg mb-4">{error}</p>
             <button
-              onClick={fetchShowtimes}
+              onClick={()=>setRetry(n=>n+1)}
               className="bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded-lg transition-colors duration-300"
             >
               Thử lại
@@ -327,7 +347,7 @@ export default function ShowtimePage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
                 {showtimes.map((showtime) => {
-                  const movie = getMovieInfo(showtime.movie_id)
+                  const movie = getMovieInfo(showtime.movie_id) || {title:showtime.movie_title,poster_url:showtime.poster_url}
                   return (
                     <div
                       key={showtime.id}
@@ -369,6 +389,7 @@ export default function ShowtimePage() {
                         </h3>
 
                         <div className="space-y-3 mb-4">
+                          <p className="text-sm text-gray-300">{showtime.branch_name} · Phòng {showtime.room_number}</p>
                           {/* Time & Date */}
                           <div className="flex items-center text-gray-300">
                             <FaClock className="mr-2 text-red-600" />
