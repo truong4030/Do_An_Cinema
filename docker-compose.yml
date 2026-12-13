@@ -51,6 +51,8 @@ services:
       - "50053:50053"
     env_file:
       - ./movie-service/.env
+    environment:
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
     restart: unless-stopped
     depends_on:
       migrate:
