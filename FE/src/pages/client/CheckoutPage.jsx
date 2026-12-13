@@ -36,7 +36,7 @@ export default function CheckoutPage(){
    <div className="grid lg:grid-cols-3 gap-6"><div className="lg:col-span-2 space-y-5">
     <section className={box}><h2 className="text-xl font-bold mb-4">Thông tin đặt vé</h2><div className="flex gap-5">
      {b.poster_url&&<img className="w-28 h-40 object-cover rounded-lg" src={b.poster_url} alt={b.movie_title}/>}
-     <div className="space-y-2"><h3 className="font-bold text-lg">{b.movie_title}</h3><p className="text-gray-300">Suất chiếu: {new Date(b.start_time).toLocaleString('vi-VN')}</p><p>Phòng: {b.room_number}</p><p>Ghế ({b.seats.length}): {b.seats.map(s=>s.seat_number).join(', ')}</p></div>
+     <div className="space-y-2"><h3 className="font-bold text-lg">{b.movie_title}</h3><p className="text-gray-300">Suất chiếu: {new Date(b.start_time).toLocaleString('vi-VN')}</p><p>Rạp: {b.branch_name}</p><p>Phòng: {b.room_number}</p><p>Ghế ({b.seats.length}): {b.seats.map(s=>s.seat_number).join(', ')}</p></div>
     </div><div className="border-t border-gray-700 mt-4 pt-3 space-y-2">{b.seats.map(s=><div key={s.seat_number} className="flex justify-between text-sm"><span>{s.seat_number}</span><span>{money(s.price)}</span></div>)}</div></section>
     <section className={box}><h2 className="text-xl font-bold mb-3">Thông tin khách hàng</h2><p>{b.customer_name}</p><p className="text-gray-400">{b.email}</p></section>
     <ConcessionPicker bookingId={bookingId} disabled={expired||busy} onDirty={()=>setCartSaved(false)} onSaved={o=>{setData(d=>({...d,booking:{...d.booking,concession_amount:o.total}}));setCartSaved(true)}}/>
