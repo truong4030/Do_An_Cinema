@@ -1,5 +1,5 @@
 import { FaCouch } from 'react-icons/fa'
-import { COUPLE_ROWS, getSeatTypeLabel } from '../constants/seatConstants'
+import { getSeatTypeLabel } from '../constants/seatConstants'
 import { isSeatLocked, isSeatBooked } from '../utils/seatUtils'
 
 const SeatGrid = ({
@@ -15,32 +15,16 @@ const SeatGrid = ({
   interactive = true,
   className = ''
 }) => {
-  const coupleRows = COUPLE_ROWS
-
+  // Render all real positions, with natural row ordering (Z before AA).
   const createSeatGrid = () => {
-    if (!seats || !Array.isArray(seats) || seats.length === 0) {
-      return {}
+    const grid = Object.create(null)
+    for (const seat of Array.isArray(seats)?seats:[]) {
+      if (!seat?.row_number || !seat?.seat_number) continue
+      const row=String(seat.row_number)
+      if (!grid[row]) grid[row]=[]
+      grid[row].push(seat)
     }
-
-    const rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O']
-    const grid = {}
-
-    rows.forEach((row) => {
-      grid[row] = {}
-      const seatsPerRow = coupleRows.includes(row) ? 5 : 16
-      for (let i = 1; i <= seatsPerRow; i++) {
-        grid[row][i] = null
-      }
-    })
-
-    seats.forEach((seat) => {
-      const seatNum = parseInt(seat.seat_number)
-      if (grid[seat.row_number] && grid[seat.row_number][seatNum] !== undefined) {
-        grid[seat.row_number][seatNum] = seat
-      }
-    })
-
-    return grid
+    return Object.fromEntries(Object.entries(grid).sort(([a],[b])=>a.length-b.length||a.localeCompare(b,'en',{numeric:true})).map(([row,items])=>[row,items.sort((a,b)=>String(a.seat_number).localeCompare(String(b.seat_number),'en',{numeric:true}))]))
   }
 
   const getSeatColor = (seat) => {
@@ -123,19 +107,19 @@ const SeatGrid = ({
           <div className={`${colorScheme === 'admin' ? 'bg-gray-800' : 'bg-gray-800'} text-white py-3 px-16 rounded-lg text-sm font-medium shadow-lg`}>
             MÀN HÌNH
           </div>
-          <div className="text-center text-xs text-gray-500 mt-1">SCREEN</div>
+          <div className="text-center text-xs text-gray-500 mt-1"> </div>
         </div>
       )}
 
       {hasSeats ? (
-        <div className="overflow-x-auto">
+        <div className="max-w-full overflow-x-auto">
           <div className="inline-block">
             {Object.entries(grid)
               .filter(([_, rowSeats]) => {
                 return Object.values(rowSeats).some(seat => seat !== null)
               })
               .map(([row, rowSeats]) => {
-                const isCouple = coupleRows.includes(row)
+                const isCouple = rowSeats.every(seat=>seat.seat_type==='COUPLE')
                 return (
                   <div key={row} className="flex items-center justify-center mb-3">
                     <div className={`w-8 text-center text-sm font-bold ${colorScheme === 'admin' ? 'text-gray-700' : 'text-gray-300'} mr-4`}>
@@ -143,15 +127,14 @@ const SeatGrid = ({
                     </div>
 
                     <div className={`flex ${isCouple ? 'gap-3' : 'gap-1'} justify-center`}>
-                      {Object.entries(rowSeats)
-                        .filter(([_, seat]) => seat !== null)
-                        .map(([seatNumber, seat]) => {
+                      {rowSeats.map(seat => {
+                          const seatNumber=String(seat.seat_number)
                           const isCoupleType = seat.seat_type === 'COUPLE'
-                          const canClick = interactive && onSeatClick
+                          const canClick = interactive && onSeatClick && seat.status==='AVAILABLE' && !isSeatBooked(seat,bookedSeats) && (!isSeatLocked(seat,lockedSeats)||selectedSeats.some(s=>s.id===seat.id))
                           
                           return (
                             <button
-                              key={`${row}-${seatNumber}`}
+                              key={seat.id||`${row}-${seatNumber}`}
                               onClick={() => handleSeatClick(seat)}
                               disabled={!canClick}
                               className={`${isCoupleType ? 'w-12' : 'w-8'} h-8 border-2 rounded text-xs font-semibold transition-all hover:scale-110 ${getSeatColor(seat)}`}
@@ -180,14 +163,14 @@ const SeatGrid = ({
       ) : (
         <div className="text-center py-8">
           <p className={`${colorScheme === 'admin' ? 'text-gray-500' : 'text-gray-400'} mb-4`}>
-            {seats.length === 0 ? 'Đang tải ghế...' : 'Không có dữ liệu ghế'}
+            Chưa thiết lập sơ đồ ghế cho phòng chiếu này.
           </p>
         </div>
       )}
 
       {showEntrance && hasSeats && (
         <div className="mt-8 text-center">
-          <div className="text-xs text-gray-500 mb-2">ENTRANCE</div>
+          <div className="text-xs text-gray-500 mb-2">LỐI VÀO</div>
           <div className="w-24 h-1 bg-gray-300 rounded"></div>
         </div>
       )}
