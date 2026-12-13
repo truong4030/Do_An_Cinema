@@ -59,7 +59,6 @@ type workspaceData struct {
 }
 func loadAccess(ctx context.Context,tx bun.Tx,userID string)(workspaceAccess,error){
  var a workspaceAccess
- a.UserID=userID
  err:=tx.NewRaw(`SELECT r.name AS role,
  EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='seat_manage') AS manage_rooms,
  EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='showtime_manage') AS manage_showtimes,
@@ -67,6 +66,7 @@ func loadAccess(ctx context.Context,tx bun.Tx,userID string)(workspaceAccess,err
  FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'`,userID).Scan(ctx,&a)
  if errors.Is(err,sql.ErrNoRows){return a,fail(403,"Tài khoản không hoạt động")}
  if err!=nil{return a,err}
+ a.UserID=userID
  if a.Role=="admin"{a.ManageRooms=true;a.ManageShowtimes=true;a.ManageInventory=true;return a,nil}
  if (a.Role!="manager_staff"&&a.Role!="ticket_staff")||(!a.ManageRooms&&!a.ManageShowtimes&&!a.ManageInventory){return a,fail(403,"Bạn chưa có quyền quản lý phòng, lịch chiếu hoặc bỏng nước")}
  return a,nil
