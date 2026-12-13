@@ -31,7 +31,7 @@ const PermissionManagementPage = () => {
       ])
 
       if (!rolesRes.success || !permissionsRes.success) {
-        setError('Failed to load data')
+        setError('Không thể tải dữ liệu')
         return
       }
 
@@ -50,7 +50,7 @@ const PermissionManagementPage = () => {
       setRolePermissions(rolePermsMap)
       setOriginalPermissions(JSON.parse(JSON.stringify(rolePermsMap)))
     } catch (err) {
-      setError('Error loading data: ' + err.message)
+      setError('Lỗi khi tải dữ liệu: ' + err.message)
       console.error('Error:', err)
     } finally {
       setLoading(false)
@@ -77,7 +77,7 @@ const PermissionManagementPage = () => {
 
   const handleSave = async () => {
     if (!hasChanges()) {
-      setSuccessMessage('No changes to save')
+      setSuccessMessage('Không có thay đổi để lưu')
       setTimeout(() => setSuccessMessage(''), 3000)
       return
     }
@@ -97,25 +97,25 @@ const PermissionManagementPage = () => {
         }
       }
 
-      setSuccessMessage('Permissions updated successfully! Refreshing user info...')
+      setSuccessMessage('Cập nhật phân quyền thành công! Đang làm mới thông tin người dùng...')
       setOriginalPermissions(JSON.parse(JSON.stringify(rolePermissions)))
 
       // Refresh admin user info in localStorage with latest permissions
       const refreshed = await refreshAdminUserInfo()
       if (refreshed) {
-        setSuccessMessage('Permissions updated successfully! User info refreshed.')
+        setSuccessMessage('Cập nhật phân quyền thành công! Đã làm mới thông tin người dùng.')
         // Reload page to reflect changes in menu
         setTimeout(() => {
           window.location.reload()
         }, 1500)
       } else {
-        setSuccessMessage('Permissions updated successfully! Please refresh the page to see changes.')
+        setSuccessMessage('Cập nhật phân quyền thành công! Hãy tải lại trang để xem thay đổi.')
         setTimeout(() => {
           window.location.reload()
         }, 2000)
       }
     } catch (err) {
-      setError('Error saving permissions: ' + (err.response?.data?.message || err.message))
+      setError('Lỗi khi lưu phân quyền: ' + (err.response?.data?.message || err.message))
       console.error('Error:', err)
     } finally {
       setSaving(false)
@@ -130,12 +130,45 @@ const PermissionManagementPage = () => {
 
   const getRoleName = (roleName) => {
     const roleMap = {
-      'admin': 'Admin',
-      'manager_staff': 'Manager Staff',
-      'ticket_staff': 'Ticket Staff',
-      'customer': 'Customer'
+      admin: 'Quản trị viên',
+      manager_staff: 'Nhân viên quản lý',
+      ticket_staff: 'Nhân viên vé',
+      customer: 'Khách hàng'
     }
     return roleMap[roleName] || roleName
+  }
+
+  const getRoleDescription = (description) => {
+    const descriptionMap = {
+      'System administrator with full access': 'Quản trị viên hệ thống với toàn quyền',
+      'Cinema manager staff': 'Nhân viên quản lý rạp chiếu',
+      'Cinema ticket staff': 'Nhân viên bán vé rạp chiếu',
+      'Regular customer': 'Khách hàng thông thường'
+    }
+    return descriptionMap[description] || description
+  }
+
+  const getPermissionName = (permissionCode, permissionName) => {
+    const permissionMap = {
+      movie_manage: 'Quản lý phim',
+      showtime_manage: 'Quản lý suất chiếu',
+      seat_manage: 'Quản lý ghế',
+      report_view: 'Xem báo cáo',
+      profile_view: 'Xem hồ sơ',
+      profile_update: 'Cập nhật hồ sơ',
+      booking_create: 'Tạo đặt vé',
+      booking_manage: 'Quản lý đặt vé',
+      ticket_issue: 'Xuất vé',
+      payment_process: 'Xử lý thanh toán',
+      ticket_view: 'Xem vé',
+      staff_manage: 'Quản lý nhân viên',
+      news_manage: 'Quản lý tin tức',
+      permission_manage: 'Quản lý phân quyền',
+      concession_manage: 'Quản lý bỏng nước',
+      concession_fulfill: 'Giao bỏng nước',
+      voucher_manage: 'Quản lý khuyến mãi'
+    }
+    return permissionMap[permissionCode] || permissionName
   }
 
   if (loading) {
@@ -167,7 +200,7 @@ const PermissionManagementPage = () => {
               disabled={!hasChanges() || saving}
             >
               <FaUndo className="mr-2" />
-              Reset
+              Đặt lại
             </Button>
             <Button
               variant="primary"
@@ -209,7 +242,7 @@ const PermissionManagementPage = () => {
                       style={{ minWidth: '140px' }}
                     >
                       <div className="flex flex-col items-center">
-                        <span>{permission.name}</span>
+                        <span>{getPermissionName(permission.code, permission.name)}</span>
                         <span className="text-xs text-gray-400 font-normal normal-case mt-1">
                           {permission.code}
                         </span>
@@ -226,7 +259,7 @@ const PermissionManagementPage = () => {
                         <span className="text-sm font-medium text-gray-900">
                           {getRoleName(role.name)}
                         </span>
-                        <span className="text-xs text-gray-500">{role.description}</span>
+                        <span className="text-xs text-gray-500">{getRoleDescription(role.description)}</span>
                       </div>
                     </td>
                     {permissions.map(permission => {
