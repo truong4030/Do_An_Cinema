@@ -18,6 +18,10 @@ const BoxOfficePaymentPage = () => {
   const [payment, setPayment] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [now,setNow]=useState(Date.now())
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[])
+  const remaining=booking?Math.max(0,Math.ceil((new Date(booking.created_at).getTime()+300000-now)/1000)):0
+  const holdExpired=!!booking&&(booking.status==='CANCELLED'||(booking.status==='PENDING'&&remaining===0))
 
   useEffect(() => {
     fetchBookingAndPayment().then()
@@ -60,6 +64,7 @@ const BoxOfficePaymentPage = () => {
     }catch(e){setError(e.response?.data?.message||e.message)}
   }
   const handleManualConfirm = async (paymentMethod) => {
+    if (holdExpired) throw new Error('Đơn đã hết hạn, vui lòng đặt lại.')
     if (!payment) {
       throw new Error('Payment not found')
     }
@@ -137,10 +142,13 @@ const BoxOfficePaymentPage = () => {
 
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {error&&<p role="alert" className="text-red-600 mb-4">{error}</p>}
-          {!cartReady && booking && <ConcessionPicker light bookingId={bookingId} onSaved={finishCart}/>}
-          {cartReady && <PaymentMethods
+          {booking&&booking.status==='PENDING'&&<p className="text-amber-700 text-center mb-4">Thời gian giữ ghế: {String(Math.floor(remaining/60)).padStart(2,'0')}:{String(remaining%60).padStart(2,'0')}</p>}
+          {holdExpired&&<p className="text-red-700 text-center mb-4">Đơn đã hết hạn. Không nhận thêm tiền; vui lòng tạo booking mới.</p>}
+          {!cartReady && booking && booking.status==='PENDING' && <ConcessionPicker light bookingId={bookingId} disabled={holdExpired} onSaved={finishCart}/>}
+          {cartReady && booking?.status==='PENDING' && <PaymentMethods
             booking={booking}
             isBoxOffice={true}
+            holdExpired={holdExpired}
             onManualConfirm={handleManualConfirm}
             onPaymentSuccess={handlePaymentSuccess}
             theme="light"
@@ -151,6 +159,7 @@ const BoxOfficePaymentPage = () => {
             <div className="mt-8 bg-white rounded-xl shadow-lg p-6 border border-gray-200">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Thông tin đặt vé</h3>
               <div className="grid grid-cols-2 gap-4 text-sm">
+                <div className="col-span-2"><p className="text-gray-600">Chi nhánh</p><p className="text-gray-900 font-semibold">{booking.branch_code} – {booking.branch_name}</p></div>
                 <div>
                   <p className="text-gray-600">Mã booking</p>
                   <p className="text-gray-900 font-semibold">{booking.id}</p>
