@@ -34,8 +34,8 @@ export default function CinemaBranchesPage(){
  const choose=id=>{setError('');setNotice('');setPlan(planDefault);setForm(blank);setSelected(id)}
  const mutate=async(action,message)=>{
   setBusy(true);setError('');setNotice('')
-  try{await action();setNotice(message);setRefresh(n=>n+1)}
-  catch(e){setError(errorText(e))}
+  try{await action();setNotice(message);setRefresh(n=>n+1);return true}
+  catch(e){setError(errorText(e));return false}
   finally{setBusy(false)}
  }
  const save=async e=>{
@@ -53,8 +53,8 @@ export default function CinemaBranchesPage(){
   if(!preview.length||!Number.isInteger(Number(plan.room_number))||Number(plan.room_number)<1||Number(plan.room_number)>9999){setError('Số phòng hoặc sức chứa không hợp lệ');return}
   const data={...plan,room_number:Number(plan.room_number),capacity:Number(plan.capacity)}
   if(detail.room_plans.some(p=>p.room_number===data.room_number)&&!window.confirm('Cập nhật cấu hình dự kiến của phòng '+data.room_number+'?'))return
-  await mutate(()=>cinemaService.savePlan(selected,data),'Đã lưu phòng dự kiến; chưa tạo ghế thực tế.')
-  setPlan(planDefault)
+  const saved=await mutate(()=>cinemaService.savePlan(selected,data),'Đã lưu phòng dự kiến; chưa tạo ghế thực tế.')
+  if(saved)setPlan(planDefault)
  }
  return <AdminLayout><div className="space-y-5 text-gray-900">
   <header className="bg-white border rounded-xl p-5"><h1 className="text-2xl font-bold">Quản lý chi nhánh</h1><p className="text-gray-600 mt-1">Thiết lập thông tin, kế hoạch phòng và nhân sự của chuỗi HQ Cinema.</p></header>
