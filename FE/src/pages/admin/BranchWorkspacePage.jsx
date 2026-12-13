@@ -1,3 +1,4 @@
+import BranchInventory from '../../components/admin/BranchInventory'
 import {useEffect,useState} from 'react'
 import {Link,useNavigate,useParams} from 'react-router-dom'
 import AdminLayout from '../../components/admin/AdminLayout'
@@ -86,6 +87,7 @@ export default function BranchWorkspacePage(){
   {(listLoading||loading)&&<p>Đang tải dữ liệu chi nhánh…</p>}
   {!listLoading&&!branches.length&&<p>Không có chi nhánh được phân công hoặc bạn chưa có quyền thiết lập.</p>}
   {data&&<>
+   {data.access.manage_inventory&&<BranchInventory key={branchId} branch={data.branch}/>}
    <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><b>{data.branch.code} – {data.branch.name}</b><p>{draft?'Phòng và ghế có ID riêng, được lưu trong không gian chuẩn bị. Lịch nháp chưa thể bán vé; các nghiệp vụ hiện tại vẫn chỉ dành cho HQ001.':'HQ001 đang mở bán. Tại đây chỉ xem thông tin phòng/ghế; sử dụng các trang nghiệp vụ HQ001 để chỉnh sửa.'}</p><p className="text-sm mt-2">Quyền hiện hành: {data.access.manage_rooms?'Quản lý phòng, ghế. ':''}{data.access.manage_showtimes?'Quản lý lịch chiếu.':''}</p></section>
    {!draft&&<div className={panel}>{data.access.manage_rooms&&<><Link className="text-blue-700 underline mr-4" to="/admin/rooms">Phòng chiếu HQ001</Link><Link className="text-blue-700 underline mr-4" to="/admin/seats">Ghế ngồi HQ001</Link></>}{data.access.manage_showtimes&&<Link className="text-blue-700 underline" to="/admin/showtimes">Lịch chiếu HQ001</Link>}</div>}
    <section className={panel}>
