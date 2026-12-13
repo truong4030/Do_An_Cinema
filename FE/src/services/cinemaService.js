@@ -5,6 +5,8 @@ const path=id=>base+'/'+encodeURIComponent(id)
 const workspace=id=>base+'/workspaces/'+encodeURIComponent(id)
 const roomPath=(id,room)=>workspace(id)+'/rooms/'+encodeURIComponent(room)
 export const cinemaService={
+ inventory:async id=> (await apiClient.get(workspace(id)+'/inventory')).data.data,
+ saveInventory:async(id,product,data)=> (await apiClient.put(workspace(id)+'/inventory/'+encodeURIComponent(product),data)).data.data,
  workspaces:async()=> (await apiClient.get(base+'/workspaces')).data.data,
  workspace:async id=> (await apiClient.get(workspace(id))).data.data,
  createRoom:async(id,data)=> (await apiClient.post(workspace(id)+'/rooms',data)).data.data,
