@@ -7,6 +7,7 @@ import (
  "encoding/json"
   "net/http/httptest"
  "os"
+ "strings"
  "testing"
  "time"
 
@@ -81,7 +82,7 @@ func TestWorkspaceAPIWithDB(t *testing.T){
  var perms int
  if err:=db.NewRaw("SELECT count(DISTINCT p.code) FROM roles r JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE r.name='manager_staff' AND p.code IN ('seat_manage','showtime_manage')").Scan(ctx,&perms);err!=nil{t.Fatal(err)}
  if perms!=2{t.Fatal("test DB manager_staff needs default seat_manage and showtime_manage")}
- for _,id:=range []string{a,b}{exec("INSERT INTO cinema_branches(id,code,name,status) VALUES(?,?,?,'DRAFT')",id,"T"+id[:8],"Workspace test")}
+ for _,id:=range []string{a,b}{exec("INSERT INTO cinema_branches(id,code,name,status) VALUES(?,?,?,'DRAFT')",id,"T"+strings.ToUpper(id[:8]),"Workspace test")}
  exec("INSERT INTO staff_branch_assignments(user_id,branch_id) VALUES(?,?)",ids[1],a)
  exec("INSERT INTO movies(id,title,slug,duration,status,created_at) VALUES(?,?,?,120,'SHOWING',now())",movie,"Workspace test",movie)
  secret:=[]byte("workspace-test-secret")
