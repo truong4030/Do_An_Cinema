@@ -5,6 +5,10 @@ const path=id=>base+'/'+encodeURIComponent(id)
 const workspace=id=>base+'/workspaces/'+encodeURIComponent(id)
 const roomPath=(id,room)=>workspace(id)+'/rooms/'+encodeURIComponent(room)
 export const cinemaService={
+ preparation:async id=> (await apiClient.get(workspace(id)+'/preparation')).data.data,
+ prepare:async id=> (await apiClient.post(workspace(id)+'/preparation')).data.data,
+ reopen:async id=> (await apiClient.delete(workspace(id)+'/preparation')).data.data,
+ showtimes:async params=> (await apiClient.get('/cinemas/showtimes',{params})).data.data,
  inventory:async id=> (await apiClient.get(workspace(id)+'/inventory')).data.data,
  saveInventory:async(id,product,data)=> (await apiClient.put(workspace(id)+'/inventory/'+encodeURIComponent(product),data)).data.data,
  workspaces:async()=> (await apiClient.get(base+'/workspaces')).data.data,
