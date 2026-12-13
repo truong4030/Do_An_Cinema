@@ -92,6 +92,7 @@ auth:
   refresh_token_expires_in: "168h"
   public_paths:
     - "/api/v1/cinemas"
+    - "/api/v1/cinemas/showtimes"
     - "/api/v1/concessions/catalog"
     - "/api/v1/health"
     - "/api/gateway/info"
