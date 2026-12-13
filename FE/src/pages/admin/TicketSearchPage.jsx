@@ -1,373 +1,107 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { FaSearch, FaTicketAlt, FaFilm, FaClock, FaCheckCircle, FaTimesCircle } from 'react-icons/fa'
+import { FaSearch, FaTicketAlt, FaCheckCircle } from 'react-icons/fa'
 import AdminLayout from '../../components/admin/AdminLayout'
 import TicketModal from '../../components/admin/TicketModal'
 import { bookingService } from '../../services/bookingService'
 import { showtimeService } from '../../services/showtimeApi'
-import { formatCurrency, formatDateTime } from '../../utils/formatters'
+import { concessionService, money, errorText } from '../../services/concessionService'
+import { canPrintFood, orderLabels, showtimeText } from '../../utils/printTicket'
 
-const TicketSearchPage = () => {
-  const [searchParams] = useSearchParams()
-  const [searchType, setSearchType] = useState('booking_id')
-  const [searchValue, setSearchValue] = useState('')
-  const [showtimes, setShowtimes] = useState([])
-  const [tickets, setTickets] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
-  const [showTicketModal, setShowTicketModal] = useState(false)
-  const [exportedTicket, setExportedTicket] = useState(null)
-
-  useEffect(() => {
-    fetchScheduledShowtimes().then()
-
-    const bookingIdFromUrl = searchParams.get('bookingId')
-    if (bookingIdFromUrl) {
-      setSearchType('booking_id')
-      setSearchValue(bookingIdFromUrl)
-      searchByBookingId(bookingIdFromUrl).then()
-    }
-  }, [])
-
-  const fetchScheduledShowtimes = async () => {
-    try {
-      const response = await showtimeService.getShowtimes(1, 100, '', '', '', '', 'scheduled', '', '')
-      if (response.success && response.data) {
-        const showtimesData = Array.isArray(response.data) ? response.data :
-                             Array.isArray(response.data.data) ? response.data.data : []
-        setShowtimes(showtimesData)
-      }
-    } catch (err) {
-      console.error('Error fetching showtimes:', err)
-    }
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+export default function TicketSearchPage(){
+ const [params]=useSearchParams()
+ const [type,setType]=useState('booking_id'),[value,setValue]=useState(params.get('bookingId')||'')
+ const [showtimes,setShowtimes]=useState([]),[tickets,setTickets]=useState([]),[summaries,setSummaries]=useState({})
+ const [loading,setLoading]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState('')
+ const [modal,setModal]=useState(null),[marking,setMarking]=useState('')
+ const generation=useRef(0)
+ const refreshSummaries=async(list,seq)=>{
+  const ids=[...new Set(list.map(t=>t.booking_id).filter(Boolean))]
+  const result={}
+  for(let i=0;i<ids.length;i+=200){
+   const data=await concessionService.staffBatch(ids.slice(i,i+200))
+   for(const item of data)result[item.booking_id]=item
   }
-
-  const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms))
-
-  const searchByBookingId = async (bookingId) => {
-    try {
-      setLoading(true)
-      setError('')
-      setSuccess('')
-      setTickets([])
-
-      let ticketsData = []
-      for (let attempt = 0; attempt < 6; attempt += 1) {
-        const response = await bookingService.searchTickets(bookingId, '')
-        if (response.code !== 200 || !response.data) {
-          setError('Không thể tìm kiếm vé')
-          return
-        }
-
-        ticketsData = response.data.tickets || []
-        if (ticketsData.length > 0 || attempt === 5) {
-          break
-        }
-
-        await delay(500)
-      }
-
-      setTickets(ticketsData)
-
-      if (ticketsData.length === 0) {
-        setError('Không tìm thấy vé')
-      }
-    } catch (err) {
-      setError('Có lỗi xảy ra khi tìm kiếm vé')
-      console.error('Error searching tickets:', err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleSearch = async (e) => {
-    e.preventDefault()
-    setError('')
-    setSuccess('')
-
-    if (!searchValue) {
-      setError('Vui lòng nhập giá trị tìm kiếm')
-      return
-    }
-
-    setTickets([])
-
-    try {
-      setLoading(true)
-
-      const response = await bookingService.searchTickets(
-        searchType === 'booking_id' ? searchValue : '',
-        searchType === 'showtime_id' ? searchValue : ''
-      )
-
-      if (response.code !== 200 || !response.data) {
-        setError('Không thể tìm kiếm vé')
-        return
-      }
-
-      const ticketsData = response.data.tickets || []
-      setTickets(ticketsData)
-
-      if (ticketsData.length === 0) {
-        setError('Không tìm thấy vé')
-      }
-    } catch (err) {
-      setError('Có lỗi xảy ra khi tìm kiếm vé')
-      console.error('Error searching tickets:', err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleExportTicket = (ticket) => {
-    setError('')
-    setSuccess('')
-    setExportedTicket(ticket)
-    setShowTicketModal(true)
-  }
-
-  const handleMarkTicketAsUsed = async (ticketId) => {
-    const confirmed = window.confirm('Bạn có chắc chắn muốn đánh dấu vé này là đã sử dụng?')
-    if (!confirmed) {
-      return
-    }
-
-    try {
-      setLoading(true)
-      setError('')
-      setSuccess('')
-
-      const response = await bookingService.markTicketAsUsed(ticketId)
-
-      if (response.code === 200) {
-        setSuccess('Đã đánh dấu vé là đã sử dụng.')
-        setTickets(tickets.map(t =>
-          t.id === ticketId ? { ...t, status: 'USED' } : t
-        ))
-      } else {
-        setError('Không thể cập nhật trạng thái vé')
-      }
-    } catch (err) {
-      setError('Có lỗi xảy ra khi cập nhật trạng thái vé')
-      console.error('Error marking ticket as used:', err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <AdminLayout>
-      <div className="space-y-6">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-blue-50 rounded-lg">
-              <FaTicketAlt className="text-2xl text-blue-600" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">Xuất Vé</h1>
-              <p className="text-sm text-gray-600 mt-1">Tìm kiếm và xuất vé cho khách hàng</p>
-            </div>
-          </div>
-        </div>
-
-        {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center gap-2">
-            <FaTimesCircle className="flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {success && (
-          <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg flex items-center gap-2">
-            <FaCheckCircle className="flex-shrink-0" />
-            <span>{success}</span>
-          </div>
-        )}
-
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Tìm kiếm</h2>
-          <form onSubmit={handleSearch} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Loại tìm kiếm
-                </label>
-                <select
-                  value={searchType}
-                  onChange={(e) => {
-                    setSearchType(e.target.value)
-                    setSearchValue('')
-                  }}
-                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
-                >
-                  <option value="booking_id">Mã đặt vé</option>
-                  <option value="showtime_id">Suất chiếu</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  {searchType === 'booking_id' ? 'Mã đặt vé' : 'Suất chiếu'}
-                </label>
-                {searchType === 'booking_id' ? (
-                  <>
-                    <input
-                      type="text"
-                      value={searchValue}
-                      onChange={(e) => setSearchValue(e.target.value)}
-                      placeholder="Nhập mã đặt vé (Booking ID)"
-                      className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
-                    />
-                    <p className="mt-1 text-xs text-gray-500">
-                      Mã đặt vé khác với mã vé riêng hiển thị trong kết quả.
-                    </p>
-                  </>
-                ) : (
-                  <select
-                    value={searchValue}
-                    onChange={(e) => setSearchValue(e.target.value)}
-                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
-                  >
-                    <option value="">Chọn suất chiếu</option>
-                    {showtimes.map((showtime) => (
-                      <option key={showtime.id} value={showtime.id}>
-                        {showtime.movie?.title || 'N/A'} - {formatDateTime(showtime.start_time)} - {showtime.room?.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium transition-colors"
-                >
-                  <FaSearch />
-                  Tìm kiếm
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-
-        {tickets.length > 0 && (
-          <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center gap-2 mb-6">
-              <FaTicketAlt className="text-blue-600" />
-              <h2 className="text-lg font-semibold text-gray-900">
-                Kết quả tìm kiếm ({tickets.length} vé)
-              </h2>
-            </div>
-
-            <div className="space-y-3">
-              {tickets.map((ticket) => {
-                const isUsed = ticket.status === 'USED'
-
-                return (
-                  <div
-                    key={ticket.id}
-                    className={`border rounded-lg p-4 transition-all ${
-                      isUsed
-                        ? 'border-gray-200 bg-gray-50'
-                        : 'border-blue-200 bg-blue-50/30 hover:border-blue-300'
-                    }`}
-                  >
-                    <div className="flex justify-between items-start gap-4">
-                      <div className="flex-1 space-y-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-medium text-gray-500">Mã vé:</span>
-                          <span className="font-mono text-sm font-semibold text-blue-700 bg-blue-100 px-2.5 py-1 rounded">
-                            {ticket.id}
-                          </span>
-                          {isUsed ? (
-                            <span className="flex items-center gap-1 px-2.5 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-medium">
-                              <FaTimesCircle />
-                              Đã sử dụng
-                            </span>
-                          ) : (
-                            <span className="flex items-center gap-1 px-2.5 py-1 bg-green-50 text-green-600 rounded-full text-xs font-medium">
-                              <FaCheckCircle />
-                              Chưa sử dụng
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                          {ticket.movie_title && (
-                            <div className="flex items-center gap-2 text-sm">
-                              <FaFilm className="text-blue-500 flex-shrink-0" />
-                              <span className="font-medium text-gray-600">Phim:</span>
-                              <span className="text-gray-900 truncate">{ticket.movie_title}</span>
-                            </div>
-                          )}
-                          {ticket.showtime_date && ticket.showtime_time && (
-                            <div className="flex items-center gap-2 text-sm">
-                              <FaClock className="text-blue-500 flex-shrink-0" />
-                              <span className="font-medium text-gray-600">Suất chiếu:</span>
-                              <span className="text-gray-900">{ticket.showtime_date} {ticket.showtime_time}</span>
-                            </div>
-                          )}
-                          <div className="flex items-center gap-2 text-sm">
-                            <span className="font-medium text-gray-600">Ghế:</span>
-                            <span className="text-gray-900 font-semibold">
-                              {ticket.seat_row}{ticket.seat_number}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-sm">
-                            <span className="font-medium text-gray-600">Loại ghế:</span>
-                            <span className="text-gray-900">{ticket.seat_type || 'N/A'}</span>
-                          </div>
-                          <div className="flex items-center gap-2 text-sm">
-                            <span className="font-medium text-gray-600">Loại đặt:</span>
-                            <span className="text-gray-900">{ticket.booking_type || 'N/A'}</span>
-                          </div>
-                          <div className="flex items-center gap-2 text-sm">
-                            <span className="font-medium text-gray-600">Tổng tiền:</span>
-                            <span className="text-gray-900 font-semibold">{formatCurrency(ticket.total_amount)}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col gap-2">
-                        <button
-                          onClick={() => handleExportTicket(ticket)}
-                          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 text-sm font-medium whitespace-nowrap"
-                        >
-                          <FaTicketAlt />
-                          In vé
-                        </button>
-                        {!isUsed && (
-                          <button
-                            onClick={() => handleMarkTicketAsUsed(ticket.id)}
-                            disabled={loading}
-                            className="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm font-medium whitespace-nowrap"
-                          >
-                            Đánh dấu đã sử dụng
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        <TicketModal
-          ticket={exportedTicket}
-          isOpen={showTicketModal}
-          onClose={() => {
-            setShowTicketModal(false)
-            setExportedTicket(null)
-          }}
-        />
-      </div>
-    </AdminLayout>
-  )
+  if(generation.current===seq)setSummaries(result)
+ }
+ const search=async(searchType,raw,retry=false)=>{
+  const query=raw.trim()
+  if(!query){setError('Vui lòng nhập mã hoặc chọn suất chiếu');return}
+  const seq=++generation.current
+  setLoading(true);setError('');setSuccess('');setTickets([]);setSummaries({});setModal(null)
+  try{
+   let bookingId=searchType==='booking_id'?query:''
+   if(searchType==='pickup_code')bookingId=(await concessionService.lookup(query)).booking_id
+   let list=[]
+   for(let i=0;i<(retry?6:1);i++){
+    const res=await bookingService.searchTickets(bookingId,searchType==='showtime_id'?query:'',searchType==='ticket_id'?query:'')
+    if(res.code!==200||!res.data)throw new Error('Không thể tìm kiếm vé')
+    list=res.data.tickets||[]
+    if(list.length||!retry||i===5)break
+    await delay(500)
+   }
+   if(generation.current!==seq)return
+   setTickets(list)
+   if(!list.length){setError('Không tìm thấy vé');return}
+   await refreshSummaries(list,seq)
+  }catch(e){if(generation.current===seq)setError(errorText(e))}finally{if(generation.current===seq)setLoading(false)}
+ }
+ useEffect(()=>{
+  let live=true
+  showtimeService.getShowtimes(1,100,'','','','','scheduled','','').then(res=>{
+   if(live&&res.success&&res.data)setShowtimes(Array.isArray(res.data)?res.data:res.data.data||[])
+  }).catch(e=>{if(live)setError(errorText(e))})
+  const id=params.get('bookingId')
+  if(id)search('booking_id',id,true)
+  return()=>{live=false;generation.current++}
+  // Initial URL is handled only on mount, as in the original POS flow.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[])
+ const refresh=async()=>{
+  setLoading(true);setError('')
+  const seq=++generation.current
+  try{await refreshSummaries(tickets,seq)}catch(e){setError(errorText(e))}finally{if(generation.current===seq)setLoading(false)}
+ }
+ const mark=async t=>{
+  if(!window.confirm('Xác nhận đã soát vé ghế '+t.seat_row+t.seat_number+'?'))return
+  setMarking(t.id);setError('');setSuccess('')
+  try{
+   const res=await bookingService.markTicketAsUsed(t.id)
+   if(res.code!==200)throw new Error(res.message||'Không thể soát vé')
+   setTickets(prev=>prev.map(item=>item.id===t.id?{...item,status:'USED'}:item))
+   setSuccess('Đã đánh dấu vé ghế '+t.seat_row+t.seat_number+' là đã sử dụng.')
+  }catch(e){setError(errorText(e))}finally{setMarking('')}
+ }
+ const groups=Object.values(tickets.reduce((map,t)=>{const key=t.booking_id||t.id;(map[key]||(map[key]=[])).push(t);return map},{}))
+ const current=modal?groups.find(group=>group[0].booking_id===modal):null
+ const control='w-full border border-gray-300 rounded-lg p-2.5 text-gray-900'
+ const action='px-4 py-2 bg-blue-600 text-white rounded-lg disabled:bg-gray-300 disabled:cursor-not-allowed'
+ return <AdminLayout><div className="space-y-5 text-gray-900">
+  <header className="bg-white border rounded-xl p-5"><h1 className="font-bold text-2xl"><FaTicketAlt className="inline text-blue-600 mr-2"/>Xuất vé và phiếu bỏng nước</h1><p className="text-gray-600 mt-1">Tra cứu theo đơn đặt vé, in vé phim và phiếu nhận hàng riêng biệt.</p></header>
+  {error&&<p role="alert" className="bg-red-50 text-red-700 p-3 rounded">{error}</p>}
+  {success&&<p className="bg-green-50 text-green-700 p-3 rounded"><FaCheckCircle className="inline mr-2"/>{success}</p>}
+  <form onSubmit={e=>{e.preventDefault();search(type,value)}} className="bg-white border rounded-xl p-5 grid md:grid-cols-3 gap-3 items-end">
+   <label>Loại tìm kiếm<select className={control} value={type} onChange={e=>{setType(e.target.value);setValue('')}}><option value="booking_id">Mã đặt vé</option><option value="ticket_id">Mã vé / QR vé phim</option><option value="showtime_id">Suất chiếu</option><option value="pickup_code">Mã nhận bỏng nước</option></select></label>
+   <label>{type==='showtime_id'?'Suất chiếu':'Mã cần tra cứu'}{type==='showtime_id'?<select className={control} value={value} onChange={e=>setValue(e.target.value)}><option value="">Chọn suất chiếu</option>{showtimes.map(st=><option key={st.id} value={st.id}>{st.movie?.title||'N/A'} – {showtimeText({showtime_start:st.start_time})}</option>)}</select>:<input className={control} value={value} onChange={e=>setValue(e.target.value)} placeholder="Nhập hoặc quét mã" autoComplete="off"/>}</label>
+   <button disabled={loading} className={action}><FaSearch className="inline mr-2"/>{loading?'Đang tìm…':'Tìm kiếm'}</button>
+  </form>
+  {groups.length>0&&<div className="flex justify-between items-center gap-2"><h2 className="font-semibold text-lg">Kết quả: {groups.length} đơn · {tickets.length} vé</h2><button className="border rounded p-2 bg-white" disabled={loading} onClick={refresh}>Làm mới trạng thái</button></div>}
+  {groups.map(group=>{
+   const first=group[0],id=first.booking_id,summary=summaries[id],food=summary?.order
+   const paid=summary?.paid&&summary.booking_status==='CONFIRMED'
+   return <article key={id||first.id} className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+    <div className="flex flex-wrap justify-between gap-2"><div><p className="text-xs text-gray-500">Mã đặt vé</p><code className="text-blue-700 break-all select-all">{id||'Không xác định'}</code><h3 className="font-bold text-lg mt-2">{first.movie_title}</h3><p className="text-sm">{showtimeText(summary)} · Phòng {summary?.room_number??'—'} · {first.booking_type==='ONLINE'?'Đặt online':'Tại quầy'}</p></div><span className={'h-fit px-3 py-1 rounded-full text-sm '+(paid?'bg-green-100 text-green-700':'bg-amber-100 text-amber-800')}>{paid?'Đã thanh toán':summary?'Chưa xác nhận thanh toán':'Chưa kiểm tra được'}</span></div>
+    <section className="border rounded-lg overflow-hidden"><h4 className="bg-gray-50 px-3 py-2 font-semibold">Vé xem phim ({group.length})</h4>{group.map(t=><div key={t.id} className="flex flex-wrap justify-between items-center gap-2 p-3 border-t"><div><b>Ghế {t.seat_row}{t.seat_number}</b> · {t.seat_type}<p className="text-xs text-gray-500 break-all select-all">{t.id}</p></div><div className="flex items-center gap-2"><span className={t.status==='USED'?'text-gray-600':'text-green-700'}>{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}</span>{t.status!=='USED'&&<button className="border rounded px-3 py-1 disabled:opacity-50" disabled={!paid||!!marking||loading} onClick={()=>mark(t)}>Soát vé</button>}</div></div>)}</section>
+    <section className="border rounded-lg p-4 bg-amber-50"><h4 className="font-bold mb-2">Bỏng nước</h4>{!summary?<p className="text-red-700">Chưa tải được thông tin bỏng nước. Hãy làm mới.</p>:!food?.total?<p>Không mua bỏng nước.</p>:<>
+     {food.items.map(i=><div className="flex justify-between gap-3" key={i.product_id}><span>{i.quantity} × {i.name}</span><b>{money(i.quantity*i.unit_price)}</b></div>)}
+     <p className="mt-2">Trạng thái: <b>{orderLabels[food.status]||food.status}</b></p>
+     {canPrintFood(summary)&&<p className="text-sm break-all">Mã nhận hàng: <code className="select-all">{food.pickup_code}</code></p>}
+    </>}</section>
+    {summary&&<div className="grid sm:grid-cols-2 gap-2 text-sm"><p>Tiền vé: <b>{money(summary.original_amount)}</b></p><p>Tiền bỏng nước: <b>{money(food?.total)}</b></p><p>Voucher {summary.voucher_code||''}: <b>−{money(summary.discount_amount)}</b></p><p className="font-bold">{paid?'Tổng đã thanh toán':'Tổng đơn'}: {money(summary.total_amount)}</p><p>Yêu cầu in vé: {summary.movie_requests} · Bỏng nước: {summary.concession_requests}</p><p>Lần yêu cầu in cuối: {summary.last_requested_at?showtimeText({showtime_start:summary.last_requested_at}):'Chưa in'}</p></div>}
+    <button disabled={!id||loading} onClick={()=>setModal(id)} className={action}>Xem trước / In vé</button>
+   </article>
+  })}
+  <TicketModal tickets={current||[]} summary={modal?summaries[modal]:null} isOpen={!!current} onClose={()=>setModal(null)} onPrinted={updated=>setSummaries(prev=>({...prev,[updated.booking_id]:updated}))}/>
+ </div></AdminLayout>
 }
-
-export default TicketSearchPage
