@@ -65,6 +65,9 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
     IF seat_count<1 OR seat_total<>coalesce(b.original_amount,b.total_amount)
        OR b.discount_amount<0 OR b.concession_amount<0 OR b.total_amount<>seat_total-b.discount_amount+b.concession_amount
     THEN RAISE EXCEPTION 'Checkout amount or seat snapshot mismatch' USING ERRCODE='23514'; END IF;
+    IF EXISTS(SELECT 1 FROM booking_seats bs JOIN seats s ON s.id=bs.seat_id JOIN showtimes st ON st.id=b.showtime_id WHERE bs.booking_id=bid AND (s.room_id<>st.room_id OR s.status<>'AVAILABLE')) THEN
+     RAISE EXCEPTION 'Booked seat no longer available in its room' USING ERRCODE='23514';
+    END IF;
     IF b.discount_amount>0 AND NOT EXISTS(
       SELECT 1 FROM voucher_usages x JOIN user_vouchers u ON u.id=x.user_voucher_id JOIN vouchers v ON v.id=u.voucher_id
       WHERE x.booking_id=bid AND x.status='RESERVED' AND x.expires_at>now()
@@ -91,7 +94,7 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
       END IF;
       RETURN NEW;
      END IF;
-     IF OLD.status<>'PENDING' AND NEW.status='COMPLETED' THEN
+     IF OLD.status<>'PENDING' AND NEW.status IS DISTINCT FROM OLD.status THEN
       RAISE EXCEPTION 'Terminal payment cannot be completed' USING ERRCODE='23514';
      END IF;
      IF NEW.status=OLD.status THEN RETURN NEW; END IF;
@@ -104,10 +107,27 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
     IF NEW.status='COMPLETED' AND (NEW.payment_method NOT IN ('CASH','BANK_TRANSFER') OR NEW.payment_method IS NULL) THEN
      RAISE EXCEPTION 'Unsupported payment method for new completion' USING ERRCODE='23514';
     END IF;
+    IF NEW.status='COMPLETED' AND EXISTS(SELECT 1 FROM bookings b WHERE b.id=NEW.booking_id AND b.booking_type='ONLINE' AND (NEW.payment_method<>'BANK_TRANSFER' OR coalesce(btrim(NEW.transaction_id),'')='')) THEN
+     RAISE EXCEPTION 'Online payment requires a bank transaction reference' USING ERRCODE='23514';
+    END IF;
     RETURN NEW;
    END; $payment$`,
    `DROP TRIGGER IF EXISTS cinema_guard_payment_trigger ON payments`,
    `CREATE TRIGGER cinema_guard_payment_trigger BEFORE INSERT OR UPDATE ON payments FOR EACH ROW EXECUTE FUNCTION cinema_guard_payment()`,
+   `CREATE OR REPLACE FUNCTION cinema_guard_checkout_amount() RETURNS trigger LANGUAGE plpgsql AS $checkout$
+   BEGIN
+    IF (NEW.user_id,NEW.booking_type) IS DISTINCT FROM (OLD.user_id,OLD.booking_type) THEN
+     RAISE EXCEPTION 'Booking owner and type are immutable' USING ERRCODE='23514';
+    END IF;
+    IF (NEW.total_amount,NEW.original_amount,NEW.discount_amount,NEW.concession_amount,NEW.voucher_code,NEW.checkout_status) IS DISTINCT FROM
+       (OLD.total_amount,OLD.original_amount,OLD.discount_amount,OLD.concession_amount,OLD.voucher_code,OLD.checkout_status)
+       AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=OLD.id) THEN
+     RAISE EXCEPTION 'Cannot change checkout after payment creation' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+   END; $checkout$`,
+   `DROP TRIGGER IF EXISTS cinema_guard_checkout_amount_trigger ON bookings`,
+   `CREATE TRIGGER cinema_guard_checkout_amount_trigger BEFORE UPDATE OF user_id,booking_type,total_amount,original_amount,discount_amount,concession_amount,voucher_code,checkout_status ON bookings FOR EACH ROW EXECUTE FUNCTION cinema_guard_checkout_amount()`,
    `CREATE OR REPLACE FUNCTION cinema_guard_booking_payment_state() RETURNS trigger LANGUAGE plpgsql AS $state$
    BEGIN
     IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
@@ -155,6 +175,10 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
     THEN RAISE EXCEPTION 'Ticket seat conflict; payment requires reconciliation' USING ERRCODE='23514'; END IF;
     RETURN n;
    END; $finalize$`,
+   `CREATE TABLE IF NOT EXISTS cinema_payment_delivery_retries (
+    event_id bigint PRIMARY KEY REFERENCES outbox_events(id) ON DELETE CASCADE,
+    attempts int NOT NULL CHECK(attempts BETWEEN 1 AND 5),
+    next_attempt_at timestamptz NOT NULL)`,
    `CREATE TABLE IF NOT EXISTS cinema_payment_reviews (
     transaction_id text PRIMARY KEY, booking_id text REFERENCES bookings(id), amount numeric(16,2) NOT NULL,
     reason text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
@@ -168,11 +192,12 @@ func DropCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
   for _,q:=range []string{
    "DROP TRIGGER IF EXISTS cinema_guard_paid_ticket_trigger ON tickets",
    "DROP TRIGGER IF EXISTS cinema_guard_booking_payment_state_trigger ON bookings",
+   "DROP TRIGGER IF EXISTS cinema_guard_checkout_amount_trigger ON bookings",
    "DROP TRIGGER IF EXISTS cinema_guard_payment_trigger ON payments",
    "DROP TRIGGER IF EXISTS cinema_guard_seat_claim_trigger ON booking_seats",
-   "DROP FUNCTION IF EXISTS cinema_guard_paid_ticket(),cinema_guard_booking_payment_state(),cinema_guard_payment(),cinema_assert_payable(text),cinema_guard_seat_claim(),cinema_finalize_paid_booking(text)",
+   "DROP FUNCTION IF EXISTS cinema_guard_paid_ticket(),cinema_guard_checkout_amount(),cinema_guard_booking_payment_state(),cinema_guard_payment(),cinema_assert_payable(text),cinema_guard_seat_claim(),cinema_finalize_paid_booking(text)",
    "DROP VIEW IF EXISTS cinema_branch_tickets,cinema_branch_payments",
-   "DROP TABLE IF EXISTS cinema_payment_reviews",
+   "DROP TABLE IF EXISTS cinema_payment_reviews,cinema_payment_delivery_retries",
    "DROP INDEX IF EXISTS cinema_payment_booking_uq,cinema_payment_transaction_uq,cinema_booking_seats_seat_idx,cinema_booking_showtime_state_idx",
   }{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
   return nil
