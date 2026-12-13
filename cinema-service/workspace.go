@@ -123,6 +123,13 @@ func workspaceDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
   err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,r.status,(SELECT count(*) FROM seats s WHERE s.room_id=r.id) AS actual_seats FROM rooms r JOIN cinema_room_branches m ON m.room_id=r.id WHERE m.branch_id=? ORDER BY r.room_number",b.ID).Scan(ctx,&d.Rooms)
   return d,err
  }
+ var promoted bool
+ if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL)",b.ID).Scan(ctx,&promoted);err!=nil{return nil,err}
+ if promoted{
+  if err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,r.status,(SELECT count(*) FROM seats s WHERE s.room_id=r.id) AS actual_seats FROM rooms r WHERE r.branch_id=? ORDER BY r.room_number",b.ID).Scan(ctx,&d.Rooms);err!=nil{return nil,err}
+  if err:=tx.NewRaw("SELECT st.id,st.room_id,r.room_number,st.movie_id,m.title AS movie_title,st.start_time,st.end_time,st.format,st.base_price::bigint AS base_price FROM showtimes st JOIN rooms r ON r.id=st.room_id JOIN movies m ON m.id=st.movie_id WHERE r.branch_id=? ORDER BY st.start_time,st.id",b.ID).Scan(ctx,&d.Showtimes);err!=nil{return nil,err}
+  return d,nil
+ }
  if err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,'READY' AS status,(SELECT count(*) FROM cinema_setup_seats s WHERE s.branch_id=r.branch_id AND s.room_id=r.id) AS actual_seats FROM cinema_setup_rooms r WHERE r.branch_id=? ORDER BY r.room_number",b.ID).Scan(ctx,&d.Rooms);err!=nil{return nil,err}
  if err:=tx.NewRaw("SELECT room_number,room_type,capacity FROM cinema_room_plans WHERE branch_id=? ORDER BY room_number",b.ID).Scan(ctx,&d.Plans);err!=nil{return nil,err}
  if err:=tx.NewRaw("SELECT id,title,duration,status FROM movies WHERE status IN ('SHOWING','UPCOMING') AND duration BETWEEN 1 AND 600 ORDER BY title,id").Scan(ctx,&d.Movies);err!=nil{return nil,err}
@@ -160,7 +167,11 @@ func workspaceSeats(ctx context.Context,tx bun.Tx,b branchRecord,_ workspaceAcce
  var exists bool
  var err error
  seats:=[]setupSeat{}
- if b.ID==legacyID{
+ var promoted bool
+ if b.ID!=legacyID{
+  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL)",b.ID).Scan(ctx,&promoted);err!=nil{return nil,err}
+ }
+ if b.ID==legacyID||promoted{
   err=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_room_branches WHERE branch_id=? AND room_id=?)",b.ID,id).Scan(ctx,&exists)
   if err!=nil{return nil,err};if !exists{return nil,fail(404,"Không tìm thấy phòng trong chi nhánh")}
   err=tx.NewRaw("SELECT id,room_id,row_number,seat_number,seat_type,status FROM seats WHERE room_id=? ORDER BY length(row_number),row_number,seat_number",id).Scan(ctx,&seats)
