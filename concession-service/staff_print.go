@@ -27,6 +27,7 @@ type printBooking struct {
  MovieRequests int64 `json:"movie_requests"`
  ConcessionRequests int64 `json:"concession_requests"`
  LastRequestedAt *time.Time `json:"last_requested_at"`
+ SeatPrices map[string]int64 `json:"seat_prices" bun:"-"`
  Order order `json:"order" bun:"-"`
 }
 
@@ -46,7 +47,7 @@ func readPrintBookings(ctx context.Context,db bun.IDB,ids []string)([]printBooki
  round(coalesce(b.original_amount,b.total_amount-b.concession_amount+b.discount_amount))::bigint AS original_amount,
  round(b.discount_amount)::bigint AS discount_amount,round(b.total_amount)::bigint AS total_amount,
  coalesce(b.voucher_code,'') AS voucher_code,st.start_time AS showtime_start,r.room_number,
- (b.status<>'CANCELLED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) AS paid,
+ (b.status='CONFIRMED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) AS paid,
  coalesce(pl.movie_requests,0) AS movie_requests,coalesce(pl.concession_requests,0) AS concession_requests,pl.last_requested_at
  FROM bookings b JOIN showtimes st ON st.id=b.showtime_id JOIN rooms r ON r.id=st.room_id
  LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE print_type IN ('MOVIE','ALL')) AS movie_requests,
@@ -69,7 +70,13 @@ func readPrintBookings(ctx context.Context,db bun.IDB,ids []string)([]printBooki
  byID:=map[string]order{}
  for _,o:=range orders{o.Items=[]item{};byID[o.BookingID]=o}
  for _,i:=range items{o:=byID[i.BookingID];o.Items=append(o.Items,item{ProductID:i.ProductID,Name:i.Name,UnitPrice:i.UnitPrice,Quantity:i.Quantity});byID[i.BookingID]=o}
+ type seatPrice struct { BookingID, SeatID string; Price int64 }
+ prices:=[]seatPrice{}
+ if err:=db.NewRaw("SELECT booking_id,seat_id,round(price)::bigint AS price FROM booking_seats WHERE booking_id IN (?)",bun.In(ids)).Scan(ctx,&prices);err!=nil{return nil,err}
+ bySeat:=map[string]map[string]int64{}
+ for _,p:=range prices{if bySeat[p.BookingID]==nil{bySeat[p.BookingID]=map[string]int64{}};bySeat[p.BookingID][p.SeatID]=p.Price}
  for i:=range rows{
+  rows[i].SeatPrices=bySeat[rows[i].BookingID]
   o,ok:=byID[rows[i].BookingID]
   if !ok{o=order{BookingID:rows[i].BookingID,Items:[]item{}}}
   if !rows[i].Paid||!claimable(o.Status)||o.Total<=0{o.PickupCode=""}
