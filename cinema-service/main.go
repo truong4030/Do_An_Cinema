@@ -166,6 +166,9 @@ func(s *server)detail(_ http.ResponseWriter,r *http.Request)(any,error){
  err:=s.db.RunInTx(ctx,&sql.TxOptions{ReadOnly:true,Isolation:sql.LevelRepeatableRead},func(ctx context.Context,tx bun.Tx)error{
   if err:=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches WHERE id=?",id).Scan(ctx,&d.Branch);err!=nil{return err}
   if err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,r.status,(SELECT count(*) FROM seats s WHERE s.room_id=r.id) AS actual_seats FROM rooms r JOIN cinema_room_branches m ON m.room_id=r.id WHERE m.branch_id=? ORDER BY r.room_number",id).Scan(ctx,&d.Rooms);err!=nil{return err}
+  if id!=legacyID{
+   if err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,'READY' AS status,(SELECT count(*) FROM cinema_setup_seats s WHERE s.branch_id=r.branch_id AND s.room_id=r.id) AS actual_seats FROM cinema_setup_rooms r WHERE r.branch_id=? ORDER BY r.room_number",id).Scan(ctx,&d.Rooms);err!=nil{return err}
+  }
   if err:=tx.NewRaw("SELECT room_number,room_type,capacity FROM cinema_room_plans WHERE branch_id=? ORDER BY room_number",id).Scan(ctx,&d.Plans);err!=nil{return err}
   // HQ001 remains the only operating branch. Its existing staff retain
   // all current permissions; the assignments at other branches are plans.
