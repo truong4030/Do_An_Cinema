@@ -42,7 +42,7 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
     PERFORM id FROM seats WHERE id=NEW.seat_id FOR UPDATE;
     IF bk_status IN ('PENDING','CONFIRMED') AND (
      EXISTS(SELECT 1 FROM booking_seats bs JOIN bookings b ON b.id=bs.booking_id WHERE bs.seat_id=NEW.seat_id AND b.showtime_id=show_id AND b.id<>NEW.booking_id AND b.status IN ('PENDING','CONFIRMED'))
-     OR EXISTS(SELECT 1 FROM tickets t JOIN bookings b ON b.id=t.booking_id WHERE t.seat_id=NEW.seat_id AND t.showtime_id=show_id AND b.id<>NEW.booking_id AND b.status IN ('PENDING','CONFIRMED'))
+     OR EXISTS(SELECT 1 FROM tickets t WHERE t.seat_id=NEW.seat_id AND t.showtime_id=show_id AND t.booking_id<>NEW.booking_id)
     ) THEN RAISE EXCEPTION 'Seat already claimed for this showtime' USING ERRCODE='23505'; END IF;
     RETURN NEW;
    END; $claim$`,
@@ -137,6 +137,24 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
    END; $ticket$`,
    `DROP TRIGGER IF EXISTS cinema_guard_paid_ticket_trigger ON tickets`,
    `CREATE TRIGGER cinema_guard_paid_ticket_trigger BEFORE INSERT ON tickets FOR EACH ROW EXECUTE FUNCTION cinema_guard_paid_ticket()`,
+   `CREATE OR REPLACE FUNCTION cinema_finalize_paid_booking(bid text) RETURNS integer LANGUAGE plpgsql AS $finalize$
+   DECLARE b bookings%ROWTYPE; n int; expected int;
+   BEGIN
+    SELECT * INTO STRICT b FROM bookings WHERE id=bid FOR UPDATE;
+    IF b.status NOT IN ('PENDING','CONFIRMED') OR NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=bid AND p.status='COMPLETED' AND p.amount=b.total_amount)
+    THEN RAISE EXCEPTION 'Cannot finalize unpaid or cancelled booking' USING ERRCODE='23514'; END IF;
+    SELECT count(*) INTO expected FROM booking_seats WHERE booking_id=bid;
+    IF expected<1 THEN RAISE EXCEPTION 'No authoritative booking seats' USING ERRCODE='23514'; END IF;
+    IF b.status='PENDING' THEN UPDATE bookings SET status='CONFIRMED',updated_at=now() WHERE id=bid; END IF;
+    INSERT INTO tickets(id,booking_id,showtime_id,seat_id,status,created_at)
+      SELECT gen_random_uuid()::text,bid,b.showtime_id,bs.seat_id,'UNUSED',now() FROM booking_seats bs
+      WHERE bs.booking_id=bid ORDER BY bs.seat_id ON CONFLICT(showtime_id,seat_id) DO NOTHING;
+    GET DIAGNOSTICS n=ROW_COUNT;
+    IF (SELECT count(*) FROM tickets t WHERE t.booking_id=bid)<>expected
+     OR EXISTS(SELECT 1 FROM booking_seats bs WHERE bs.booking_id=bid AND NOT EXISTS(SELECT 1 FROM tickets t WHERE t.booking_id=bid AND t.showtime_id=b.showtime_id AND t.seat_id=bs.seat_id))
+    THEN RAISE EXCEPTION 'Ticket seat conflict; payment requires reconciliation' USING ERRCODE='23514'; END IF;
+    RETURN n;
+   END; $finalize$`,
    `CREATE TABLE IF NOT EXISTS cinema_payment_reviews (
     transaction_id text PRIMARY KEY, booking_id text REFERENCES bookings(id), amount numeric(16,2) NOT NULL,
     reason text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
@@ -152,7 +170,7 @@ func DropCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
    "DROP TRIGGER IF EXISTS cinema_guard_booking_payment_state_trigger ON bookings",
    "DROP TRIGGER IF EXISTS cinema_guard_payment_trigger ON payments",
    "DROP TRIGGER IF EXISTS cinema_guard_seat_claim_trigger ON booking_seats",
-   "DROP FUNCTION IF EXISTS cinema_guard_paid_ticket(),cinema_guard_booking_payment_state(),cinema_guard_payment(),cinema_assert_payable(text),cinema_guard_seat_claim()",
+   "DROP FUNCTION IF EXISTS cinema_guard_paid_ticket(),cinema_guard_booking_payment_state(),cinema_guard_payment(),cinema_assert_payable(text),cinema_guard_seat_claim(),cinema_finalize_paid_booking(text)",
    "DROP VIEW IF EXISTS cinema_branch_tickets,cinema_branch_payments",
    "DROP TABLE IF EXISTS cinema_payment_reviews",
    "DROP INDEX IF EXISTS cinema_payment_booking_uq,cinema_payment_transaction_uq,cinema_booking_seats_seat_idx,cinema_booking_showtime_state_idx",
