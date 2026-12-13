@@ -133,6 +133,9 @@ func (s *MovieServiceServer) GetSeatsWithPrice(ctx context.Context, req *pb.GetS
 	var totalAmount float64
 
 	for _, seat := range seats {
+        if seat.RoomId != showtime.RoomId {
+            return &pb.GetSeatsWithPriceResponse{Success:false, Message:"Seat does not belong to showtime room"}, nil
+        }
 		price := seat.CalculatePrice(showtime.BasePrice)
 		totalAmount += price
 
