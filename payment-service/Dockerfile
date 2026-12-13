@@ -5,6 +5,7 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/root/go/pkg/mod go mod download
 COPY . ./
 # Build API server
+RUN --mount=type=cache,target=/root/.cache/go-build go test ./internal/module/payment/business ./internal/module/payment/transport/rest
 RUN --mount=type=cache,target=/root/.cache/go-build go build -ldflags "-s -w" -trimpath -o api ./cmd/api/*.go
 
 FROM alpine:latest
