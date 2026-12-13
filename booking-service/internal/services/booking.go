@@ -8,7 +8,6 @@ import (
  "math"
  "sort"
  "strconv"
-	"strings"
 	"time"
 
 	"booking-service/internal/datastore"
@@ -483,6 +482,11 @@ func (s *BookingService) enrichTicketsWithBookingData(ctx context.Context, ticke
 			enrichedTicket.SeatType = seat.SeatType
 		}
 
+        scope,err:=bookingScopeForID(ctx,s.db,ticket.BookingId)
+        if err!=nil{return nil,err}
+        enrichedTicket.BranchID=scope.BranchID
+        enrichedTicket.BranchName=scope.BranchName
+        enrichedTicket.BranchCode=scope.BranchCode
 		enrichedTickets = append(enrichedTickets, enrichedTicket)
 	}
 
