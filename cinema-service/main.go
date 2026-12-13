@@ -95,13 +95,17 @@ func decode(w http.ResponseWriter,r *http.Request,out any)error{
  return nil
 }
 func validID(id string)bool{u,err:=uuid.Parse(id);return err==nil&&u.String()==id}
-func(s *server)admin(r *http.Request)error{
+func(s *server)userID(r *http.Request)(string,error){
  raw,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
- if !ok||raw==""{return fail(401,"Vui lòng đăng nhập")}
+ if !ok||raw==""{return "",fail(401,"Vui lòng đăng nhập")}
  t,err:=jwt.Parse(raw,func(*jwt.Token)(any,error){return s.secret,nil},jwt.WithValidMethods([]string{"HS256"}),jwt.WithExpirationRequired())
- if err!=nil||!t.Valid{return fail(401,"Phiên đăng nhập không hợp lệ")}
- claims,ok:=t.Claims.(jwt.MapClaims);if !ok{return fail(401,"Token không hợp lệ")}
- id,_:=claims["userId"].(string);if id==""{return fail(401,"Token không hợp lệ")}
+ if err!=nil||!t.Valid{return "",fail(401,"Phiên đăng nhập không hợp lệ")}
+ claims,ok:=t.Claims.(jwt.MapClaims);if !ok{return "",fail(401,"Token không hợp lệ")}
+ id,_:=claims["userId"].(string);if id==""{return "",fail(401,"Token không hợp lệ")}
+ return id,nil
+}
+func(s *server)admin(r *http.Request)error{
+ id,err:=s.userID(r);if err!=nil{return err}
  var allowed bool
  err=s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE' AND r.name='admin')",id).Scan(r.Context(),&allowed)
  if err!=nil{return err};if !allowed{return fail(403,"Chỉ quản trị viên toàn hệ thống được quản lý chi nhánh")}
@@ -181,6 +185,9 @@ func(s *server)savePlan(w http.ResponseWriter,r *http.Request)(any,error){
  if err:=decode(w,r,&p);err!=nil{return nil,err};if err:=validatePlan(p);err!=nil{return nil,err}
  err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
   if err:=lockDraft(ctx,tx,id);err!=nil{return err}
+  var exists bool
+  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_setup_rooms WHERE branch_id=? AND room_number=?)",id,p.RoomNumber).Scan(ctx,&exists);err!=nil{return err}
+  if exists{return fail(409,"Phòng đã được khởi tạo; không tạo lại kế hoạch")}
   _,err:=tx.ExecContext(ctx,"INSERT INTO cinema_room_plans(branch_id,room_number,room_type,capacity) VALUES(?,?,?,?) ON CONFLICT(branch_id,room_number) DO UPDATE SET room_type=EXCLUDED.room_type,capacity=EXCLUDED.capacity",id,p.RoomNumber,p.RoomType,p.Capacity)
   return err
  });return p,err
@@ -214,6 +221,13 @@ func(s *server)routes()http.Handler{
  mux.HandleFunc("GET /api/v1/cinemas",s.wrap(false,s.list(true)))
  mux.HandleFunc("GET /api/v1/admin/cinemas",s.wrap(true,s.list(false)))
  mux.HandleFunc("POST /api/v1/admin/cinemas",s.wrap(true,s.create))
+ mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces",s.wrap(false,s.workspaces))
+ mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}",s.wrap(false,s.workspace("",workspaceDetail)))
+ mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/rooms",s.wrap(false,s.workspace("rooms",createSetupRoom)))
+ mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}/rooms/{room}/seats",s.wrap(false,s.workspace("",workspaceSeats)))
+ mux.HandleFunc("PATCH /api/v1/admin/cinemas/workspaces/{branch}/rooms/{room}/seats/{seat}",s.wrap(false,s.workspace("rooms",updateSetupSeat)))
+ mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/showtimes",s.wrap(false,s.workspace("showtimes",createDraftShowtime)))
+ mux.HandleFunc("DELETE /api/v1/admin/cinemas/workspaces/{branch}/showtimes/{showtime}",s.wrap(false,s.workspace("showtimes",removeDraftShowtime)))
  mux.HandleFunc("GET /api/v1/admin/cinemas/{id}",s.wrap(true,s.detail))
  mux.HandleFunc("PUT /api/v1/admin/cinemas/{id}",s.wrap(true,s.update))
  mux.HandleFunc("PUT /api/v1/admin/cinemas/{id}/room-plans",s.wrap(true,s.savePlan))
@@ -229,6 +243,6 @@ func main(){
  db.SetMaxOpenConns(10);db.SetMaxIdleConns(5);db.SetConnMaxLifetime(5*time.Minute)
  s:=&server{db:db,secret:[]byte(secret)}
  srv:=&http.Server{Addr:":8092",Handler:s.routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second}
- log.Print("cinema-service listening on :8092 (phase 1)")
+ log.Print("cinema-service listening on :8092 (scoped setup workspace)")
  if err:=srv.ListenAndServe();err!=nil&&!errors.Is(err,http.ErrServerClosed){log.Fatal(fmt.Errorf("cinema service: %w",err))}
 }
