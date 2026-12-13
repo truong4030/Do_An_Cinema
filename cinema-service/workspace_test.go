@@ -152,7 +152,7 @@ func TestWorkspaceAPIWithDB(t *testing.T){
  request("GET","/api/v1/cinemas/showtimes?branch_id="+a,"",nil,404)
  var preparedCount int
  if err:=db.NewRaw("SELECT count(*) FROM cinema_branch_showtimes WHERE branch_id=? AND source='PREPARED'",a).Scan(ctx,&preparedCount);err!=nil||preparedCount!=2{t.Fatalf("prepared showtimes=%d err=%v",preparedCount,err)}
- request("DELETE",base+"/"+a+"/preparation",admin,nil,200)
+ request("POST",base+"/"+a+"/preparation/reopen",admin,nil,200)
  request("DELETE",base+"/"+a+"/showtimes/"+st.ID,admin,nil,200)
  // Inventory uses distinct branch balances and never writes live HQ001 stock.
  inv:=inventoryEntry{Price:27000,Stock:45,Enabled:true,Revision:0,Reason:"initial setup"}
