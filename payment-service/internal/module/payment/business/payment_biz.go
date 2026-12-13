@@ -1,321 +1,222 @@
 package business
 
 import (
-	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"strings"
-	"time"
+ "context"
+ "database/sql"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "math"
+ "os"
+ "strings"
+ "time"
 
-	"payment-service/internal/module/payment/entity"
-	grpcRepo "payment-service/internal/module/payment/repository/grpc"
-	repository "payment-service/internal/module/payment/repository/postgres"
-	"payment-service/internal/module/payment/service"
-	"payment-service/internal/pkg/pubsub"
+ "payment-service/internal/module/payment/entity"
+ repository "payment-service/internal/module/payment/repository/postgres"
 
-	"github.com/google/uuid"
-	"github.com/samber/do"
-	"github.com/uptrace/bun"
+ "github.com/google/uuid"
+ "github.com/samber/do"
+ "github.com/uptrace/bun"
 )
 
 type PaymentBiz interface {
-	CreatePayment(ctx context.Context, bookingId string, amount float64) (*entity.Payment, error)
-	GetPaymentByBookingId(ctx context.Context, bookingId string) (*entity.Payment, error)
-	ProcessSePayWebhook(ctx context.Context, webhook *entity.SePayWebhook) error
-	VerifyCryptoPayment(ctx context.Context, req *entity.CryptoVerificationRequest) error
-	ConfirmPayment(ctx context.Context, paymentId string, paymentMethod entity.PaymentMethod) error
+ CreatePayment(ctx context.Context, bookingId string, amount float64) (*entity.Payment, error)
+ GetPaymentByBookingId(ctx context.Context, bookingId string) (*entity.Payment, error)
+ ProcessSePayWebhook(ctx context.Context, webhook *entity.SePayWebhook) error
+ VerifyCryptoPayment(ctx context.Context, req *entity.CryptoVerificationRequest) error
+ ConfirmPayment(ctx context.Context, paymentId string, paymentMethod entity.PaymentMethod) error
 }
+
+var (
+ ErrPaymentAccess = errors.New("Không có quyền thanh toán tại chi nhánh này")
+ ErrPaymentInvalid = errors.New("Đơn hoặc số tiền thanh toán không hợp lệ")
+ ErrPaymentReview = errors.New("Giao dịch cần đối soát thủ công")
+ ErrCryptoDisabled = errors.New("Tạm dừng thanh toán crypto; vui lòng chọn VND")
+)
 
 type paymentBiz struct {
-	container         *do.Injector
-	db                *bun.DB
-	repo              repository.PaymentRepository
-	outboxClient      *grpcRepo.OutboxClient
-	blockchainService service.BlockchainService
-	pubsub            pubsub.PubSub
+ db *bun.DB
+ repo repository.PaymentRepository
 }
 
-func NewPaymentBiz(i *do.Injector) (PaymentBiz, error) {
-	db, err := do.Invoke[*bun.DB](i)
-	if err != nil {
-		return nil, err
-	}
-
-	repo, err := do.Invoke[repository.PaymentRepository](i)
-	if err != nil {
-		return nil, err
-	}
-
-	outboxClient, err := do.Invoke[*grpcRepo.OutboxClient](i)
-	if err != nil {
-		return nil, err
-	}
-
-	pubsubClient, err := do.Invoke[pubsub.PubSub](i)
-	if err != nil {
-		return nil, err
-	}
-
-	blockchainService, err := service.NewBlockchainService()
-	if err != nil {
-		return nil, err
-	}
-
-	return &paymentBiz{
-		container:         i,
-		db:                db,
-		repo:              repo,
-		outboxClient:      outboxClient,
-		blockchainService: blockchainService,
-		pubsub:            pubsubClient,
-	}, nil
+func NewPaymentBiz(i *do.Injector) (PaymentBiz,error){
+ db,err:=do.Invoke[*bun.DB](i);if err!=nil{return nil,err}
+ repo,err:=do.Invoke[repository.PaymentRepository](i);if err!=nil{return nil,err}
+ return &paymentBiz{db:db,repo:repo},nil
 }
 
 type actorKey struct{}
-type Actor struct {
-	ID   string
-	Role string
+type Actor struct{ ID,Role string }
+func WithActor(ctx context.Context,id,role string)context.Context{
+ return context.WithValue(ctx,actorKey{},Actor{id,role})
 }
-
-func WithActor(ctx context.Context, id, role string) context.Context {
-	return context.WithValue(ctx, actorKey{}, Actor{id, role})
-}
-
 type checkoutBooking struct {
-	UserID         string
-	BookingType    string
-	Status         string
-	CheckoutStatus string
-	TotalAmount    float64
-	DiscountAmount float64
-	ConcessionAmount float64
-	CreatedAt      time.Time
+ UserID string
+ BookingType string
+ Status string
+ CheckoutStatus string
+ TotalAmount float64
+ BranchID string
+ BranchName string
+ BranchCode string
+}
+func readCheckout(ctx context.Context,db bun.IDB,bookingID string,lock bool)(checkoutBooking,error){
+ var bk checkoutBooking
+ q:=`SELECT b.user_id,b.booking_type,b.status,b.checkout_status,b.total_amount,x.branch_id,c.name AS branch_name,c.code AS branch_code
+ FROM bookings b JOIN cinema_booking_branches x ON x.booking_id=b.id JOIN cinema_branches c ON c.id=x.branch_id WHERE b.id=?`
+ if lock{q+=" FOR UPDATE OF b"}
+ err:=db.NewRaw(q,bookingID).Scan(ctx,&bk);return bk,err
+}
+func authorizeCheckout(ctx context.Context,db bun.IDB,bk checkoutBooking,lock bool)error{
+ actor,ok:=ctx.Value(actorKey{}).(Actor)
+ if !ok||actor.ID==""||actor.ID!=bk.UserID{return ErrPaymentAccess}
+ var role string
+ err:=db.NewRaw("SELECT r.name FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'",actor.ID).Scan(ctx,&role)
+ if errors.Is(err,sql.ErrNoRows){return ErrPaymentAccess};if err!=nil{return err}
+ if bk.BookingType!="OFFLINE"{return nil}
+ if role=="admin"{return nil}
+ if role!="manager_staff"&&role!="ticket_staff"{return ErrPaymentAccess}
+ var permitted bool
+ if err=db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code='ticket_issue')",actor.ID).Scan(ctx,&permitted);err!=nil{return err}
+ if !permitted{return ErrPaymentAccess}
+ q:="SELECT user_id FROM staff_branch_assignments WHERE user_id=? AND branch_id=?"
+ if lock{q+=" FOR SHARE"}
+ var uid string
+ err=db.NewRaw(q,actor.ID,bk.BranchID).Scan(ctx,&uid)
+ if errors.Is(err,sql.ErrNoRows){return ErrPaymentAccess};return err
+}
+func validAmount(amount,expected float64)bool{
+ return !math.IsNaN(amount)&&!math.IsInf(amount,0)&&!math.IsNaN(expected)&&!math.IsInf(expected,0)&&amount>0&&expected>0&&math.Abs(amount-expected)<0.005
+}
+func setBranch(p *entity.Payment,b checkoutBooking){
+ p.BranchID=b.BranchID;p.BranchName=b.BranchName;p.BranchCode=b.BranchCode
+}
+func assertPayable(ctx context.Context,tx bun.Tx,bookingID string)error{
+ var branch string
+ return tx.NewRaw("SELECT cinema_assert_payable(?)",bookingID).Scan(ctx,&branch)
+}
+func isIntegrityError(err error)bool{
+ // Bun pgdriver.Error exposes the PostgreSQL error field C (SQLSTATE).
+ var pg interface{Field(byte) string}
+ if errors.As(err,&pg){switch pg.Field('C'){case "23514","23505","P0002":return true}}
+ return false
+}
+func paymentError(err error)error{
+ if isIntegrityError(err){return fmt.Errorf("%w: %s",ErrPaymentInvalid,err.Error())}
+ return err
 }
 
-func (b *paymentBiz) loadCheckout(ctx context.Context, db bun.IDB, bookingID string, lock bool) (checkoutBooking, error) {
-	var bk checkoutBooking
-	query := "SELECT user_id,booking_type,status,checkout_status,total_amount,discount_amount,concession_amount,created_at FROM bookings WHERE id=?"
-	if lock {
-		query += " FOR UPDATE"
-	}
-	err := db.NewRaw(query, bookingID).Scan(ctx, &bk)
-	if err != nil {
-		return bk, err
-	}
-	actor, ok := ctx.Value(actorKey{}).(Actor)
-	if !ok || actor.ID != bk.UserID {
-		return bk, fmt.Errorf("booking access denied")
-	}
-	return bk, nil
-}
-func (b *paymentBiz) CreatePayment(ctx context.Context, bookingId string, amount float64) (*entity.Payment, error) {
-	var payment *entity.Payment
-	err := b.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		bk, err := b.loadCheckout(ctx, tx, bookingId, true)
-		if err != nil {
-			return err
-		}
-		if bk.Status != "PENDING" || bk.BookingType == "ONLINE" && (bk.CheckoutStatus != "CONFIRMED" && bk.CheckoutStatus != "LEGACY" || time.Since(bk.CreatedAt) >= 5*time.Minute) {
-			return fmt.Errorf("checkout not confirmed or booking expired")
-		}
-		if absFloat(amount-bk.TotalAmount) > 0.01 || bk.TotalAmount <= 0 {
-			return fmt.Errorf("invalid payment amount")
-		}
-		existing := new(entity.Payment)
-		err = tx.NewSelect().Model(existing).Where("booking_id=?", bookingId).Scan(ctx)
-		if err == nil {
-			if absFloat(existing.Amount-bk.TotalAmount) > 0.01 {
-				return fmt.Errorf("payment amount mismatch")
-			}
-			payment = existing
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		payment = &entity.Payment{Id: uuid.NewString(), BookingId: bookingId, Amount: bk.TotalAmount, PaymentDate: time.Now(), Status: entity.PaymentStatusPending, CreatedAt: time.Now()}
-		_, err = tx.NewInsert().Model(payment).Exec(ctx)
-		return err
-	})
-	return payment, err
-}
-func (b *paymentBiz) GetPaymentByBookingId(ctx context.Context, bookingId string) (*entity.Payment, error) {
-	if _, err := b.loadCheckout(ctx, b.db, bookingId, false); err != nil {
-		return nil, err
-	}
-	return b.repo.FindByBookingId(ctx, bookingId)
-}
-func (b *paymentBiz) saveCompletedEvent(ctx context.Context, tx bun.Tx, data map[string]interface{}) error {
-	payload, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-	event := &entity.OutboxEvent{EventType: string(entity.EventTypePaymentCompleted), Payload: string(payload), Status: string(entity.OutboxStatusPending)}
-	_, err = tx.NewInsert().Model(event).Exec(ctx)
-	return err
-}
-
-func (b *paymentBiz) ProcessSePayWebhook(ctx context.Context, webhook *entity.SePayWebhook) error {
-	if strings.EqualFold(webhook.TransferType, "out") {
-		return fmt.Errorf("ignored outgoing transfer")
-	}
-
-	uuidNoHyphens := b.extractUUIDNoHyphens(webhook.Content, webhook.Description)
-	if uuidNoHyphens == "" {
-		return fmt.Errorf("failed to extract booking UUID from webhook content: %s", webhook.Content)
-	}
-
-	transactionId := fmt.Sprintf("%d", webhook.Id)
-
-	payment, err := b.repo.FindByUUIDNoHyphens(ctx, uuidNoHyphens)
-	if err != nil || payment == nil {
-		return fmt.Errorf("payment not found with UUID (no hyphens) %s", uuidNoHyphens)
-	}
-
-	// Check idempotency: if already processed this transaction
-	if payment.TransactionId != nil && *payment.TransactionId == transactionId {
-		return nil
-	}
-
-	if payment.Status == entity.PaymentStatusCompleted {
-		return nil
-	}
-	if payment.Status != entity.PaymentStatusPending {
-		return fmt.Errorf("cannot process webhook for payment with status %s", payment.Status)
-	}
-
-	if absFloat(webhook.TransferAmount-payment.Amount) > 0.01 {
-		return fmt.Errorf("amount mismatch: expected %.2f, got %.2f", payment.Amount, webhook.TransferAmount)
-	}
-
-	tx, err := b.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin payment confirmation: %w", err)
-	}
-	defer tx.Rollback()
-
-	var bookingState struct {
-		Status string `bun:"status"`
-	}
-	err = tx.NewSelect().
-		TableExpr("bookings").
-		Column("status").
-		Where("id = ?", payment.BookingId).
-		For("UPDATE").
-		Scan(ctx, &bookingState)
-	if err != nil {
-		return fmt.Errorf("failed to lock booking: %w", err)
-	}
-	if bookingState.Status != "PENDING" {
-		return fmt.Errorf("cannot process payment for booking with status %s", bookingState.Status)
-	}
-
-	lockedPayment := new(entity.Payment)
-	err = tx.NewSelect().
-		Model(lockedPayment).
-		Where("id = ?", payment.Id).
-		For("UPDATE").
-		Scan(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to lock payment: %w", err)
-	}
-	if lockedPayment.Status == entity.PaymentStatusCompleted {
-		return tx.Commit()
-	}
-	if lockedPayment.Status != entity.PaymentStatusPending {
-		return fmt.Errorf("cannot process webhook for payment with status %s", lockedPayment.Status)
-	}
-
-	payload, err := webhook.ToPayload()
-	if err != nil {
-		return fmt.Errorf("failed to marshal webhook payload: %w", err)
-	}
-
-	eventData := map[string]interface{}{
-		"payment_id":     lockedPayment.Id,
-		"booking_id":     lockedPayment.BookingId,
-		"amount":         lockedPayment.Amount,
-		"status":         entity.PaymentStatusCompleted,
-		"payment_method": entity.PaymentMethodBankTransfer,
-		"transaction_id": transactionId,
-		"timestamp":      time.Now().Unix(),
-	}
-
-	fields := map[string]interface{}{
-		"transaction_id": transactionId,
-		"payload":        payload,
-		"status":         entity.PaymentStatusCompleted,
-		"payment_method": entity.PaymentMethodBankTransfer,
-		"updated_at":     time.Now(),
-	}
-
-	if err = b.repo.UpdatePaymentFields(ctx, tx, lockedPayment.Id, fields); err != nil {
-		return err
-	}
-	if err = b.saveCompletedEvent(ctx, tx, eventData); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (b *paymentBiz) VerifyCryptoPayment(ctx context.Context, req *entity.CryptoVerificationRequest) error {
-	bk, err := b.loadCheckout(ctx, b.db, req.BookingId, false)
-	if err != nil {
-		return err
-	}
-	if bk.DiscountAmount > 0 || bk.ConcessionAmount > 0 {
-		return fmt.Errorf("voucher or concession bookings require VND bank transfer")
-	}
-	if bk.Status != "PENDING" || absFloat(bk.TotalAmount-req.AmountVnd) > 0.01 {
-		return fmt.Errorf("invalid booking or amount")
-	}
-
-	if err := b.blockchainService.VerifyTransaction(ctx, req.TxHash, req.FromAddress, req.ToAddress, req.AmountEth); err != nil {
-		return fmt.Errorf("blockchain verification failed: %w", err)
-	}
-
-	payment, err := b.repo.FindByBookingId(ctx, req.BookingId)
-	if err != nil {
-		return err
-	}
-
-	_ = b.repo.UpdatePaymentFields(ctx, b.db, payment.Id, map[string]interface{}{
-		"transaction_id": req.TxHash,
-		"payment_method": entity.PaymentMethodCryptoCurrency,
-		"status":         entity.PaymentStatusCompleted,
-		"updated_at":     time.Now(),
-	})
-
-	return b.outboxClient.CreateOutboxEvent(ctx, string(entity.EventTypePaymentCompleted), map[string]interface{}{
-		"payment_id":     payment.Id,
-		"booking_id":     req.BookingId,
-		"amount":         req.AmountVnd,
-		"payment_method": entity.PaymentMethodCryptoCurrency,
-		"tx_hash":        req.TxHash,
-		"status":         entity.PaymentStatusCompleted,
-	})
-}
-
-func (b *paymentBiz) ConfirmPayment(ctx context.Context, paymentId string, paymentMethod entity.PaymentMethod) error {
- if paymentMethod != entity.PaymentMethodCash && paymentMethod != entity.PaymentMethodBankTransfer {
-  return fmt.Errorf("invalid box office payment method")
- }
- initial, err := b.repo.GetById(ctx, paymentId)
- if err != nil { return err }
- return b.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx) error {
-  bk,err:=b.loadCheckout(ctx,tx,initial.BookingId,true)
-  if err!=nil{return err}
-  actor,_:=ctx.Value(actorKey{}).(Actor)
-  if bk.BookingType!="OFFLINE" || (actor.Role!="admin" && actor.Role!="ticket_staff" && actor.Role!="manager_staff"){return fmt.Errorf("manual confirmation is only available at box office")}
-  var p entity.Payment
-  if err=tx.NewSelect().Model(&p).Where("id=?",paymentId).For("UPDATE").Scan(ctx);err!=nil{return err}
-  if p.Status==entity.PaymentStatusCompleted{return nil}
-  if bk.Status!="PENDING" || p.Status!=entity.PaymentStatusPending || absFloat(p.Amount-bk.TotalAmount)>0.01{return fmt.Errorf("booking or payment is no longer valid")}
-  if err=b.repo.UpdatePaymentFields(ctx,tx,p.Id,map[string]interface{}{"status":entity.PaymentStatusCompleted,"payment_method":paymentMethod,"updated_at":time.Now()});err!=nil{return err}
-  return b.saveCompletedEvent(ctx,tx,map[string]interface{}{"payment_id":p.Id,"booking_id":p.BookingId,"amount":p.Amount,"status":entity.PaymentStatusCompleted,"payment_method":paymentMethod,"timestamp":time.Now().Unix()})
+func(b *paymentBiz)CreatePayment(ctx context.Context,bookingID string,amount float64)(*entity.Payment,error){
+ var p *entity.Payment
+ err:=b.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  bk,err:=readCheckout(ctx,tx,bookingID,true);if err!=nil{return err}
+  if err=authorizeCheckout(ctx,tx,bk,true);err!=nil{return err}
+  if !validAmount(amount,bk.TotalAmount){return ErrPaymentInvalid}
+  existing:=new(entity.Payment)
+  err=tx.NewSelect().Model(existing).Where("booking_id=?",bookingID).For("UPDATE").Scan(ctx)
+  if err==nil{
+   if !validAmount(existing.Amount,bk.TotalAmount){return ErrPaymentInvalid}
+   if existing.Status==entity.PaymentStatusCompleted{p=existing;setBranch(p,bk);return nil}
+   if existing.Status!=entity.PaymentStatusPending{return ErrPaymentInvalid}
+   if err=assertPayable(ctx,tx,bookingID);err!=nil{return err}
+   p=existing;setBranch(p,bk);return nil
+  }
+  if !errors.Is(err,sql.ErrNoRows){return err}
+  if err=assertPayable(ctx,tx,bookingID);err!=nil{return err}
+  p=&entity.Payment{Id:uuid.NewString(),BookingId:bookingID,Amount:bk.TotalAmount,PaymentDate:time.Now(),Status:entity.PaymentStatusPending,CreatedAt:time.Now()}
+  if _,err=tx.NewInsert().Model(p).Exec(ctx);err!=nil{return err}
+  setBranch(p,bk);return nil
  })
+ if err!=nil{return nil,paymentError(err)}
+ return p,nil
+}
+func(b *paymentBiz)GetPaymentByBookingId(ctx context.Context,bookingID string)(*entity.Payment,error){
+ bk,err:=readCheckout(ctx,b.db,bookingID,false);if err!=nil{return nil,err}
+ if err=authorizeCheckout(ctx,b.db,bk,false);err!=nil{return nil,err}
+ p,err:=b.repo.FindByBookingId(ctx,bookingID);if err!=nil{return nil,err}
+ setBranch(p,bk);return p,nil
+}
+
+// Payment, booking confirmation, tickets and event are committed together.
+// The worker is responsible for notification delivery, not financial truth.
+func(b *paymentBiz)complete(ctx context.Context,tx bun.Tx,p *entity.Payment,bk checkoutBooking,method entity.PaymentMethod,reference,payload *string)error{
+ if p.Status!=entity.PaymentStatusPending||!validAmount(p.Amount,bk.TotalAmount){return ErrPaymentInvalid}
+ if err:=assertPayable(ctx,tx,p.BookingId);err!=nil{return err}
+ fields:=map[string]interface{}{"status":entity.PaymentStatusCompleted,"payment_method":method,"updated_at":time.Now()}
+ if reference!=nil{fields["transaction_id"]=*reference}
+ if payload!=nil{fields["payload"]=*payload}
+ if err:=b.repo.UpdatePaymentFields(ctx,tx,p.Id,fields);err!=nil{return err}
+ var issued int
+ if err:=tx.NewRaw("SELECT cinema_finalize_paid_booking(?)",p.BookingId).Scan(ctx,&issued);err!=nil{return err}
+ data:=map[string]interface{}{"payment_id":p.Id,"booking_id":p.BookingId,"branch_id":bk.BranchID,"branch_name":bk.BranchName,"amount":p.Amount,"status":entity.PaymentStatusCompleted,"payment_method":method,"timestamp":time.Now().Unix()}
+ if reference!=nil{data["transaction_id"]=*reference}
+ raw,err:=json.Marshal(data);if err!=nil{return err}
+ event:=&entity.OutboxEvent{EventType:string(entity.EventTypePaymentCompleted),Payload:string(raw),Status:string(entity.OutboxStatusPending)}
+ _,err=tx.NewInsert().Model(event).Exec(ctx);return err
+}
+func(b *paymentBiz)recordReview(ctx context.Context,reference,bookingID string,amount float64,reason string)error{
+ _,err:=b.db.ExecContext(ctx,"INSERT INTO cinema_payment_reviews(transaction_id,booking_id,amount,reason) VALUES(?,(SELECT id FROM bookings WHERE id=?),?,?) ON CONFLICT(transaction_id) DO NOTHING",reference,bookingID,amount,reason)
+ if err!=nil{return err}
+ return ErrPaymentReview
+}
+func(b *paymentBiz)ProcessSePayWebhook(ctx context.Context,w *entity.SePayWebhook)error{
+ if w==nil||w.Id<=0||!strings.EqualFold(strings.TrimSpace(w.TransferType),"in")||!validAmount(w.TransferAmount,w.TransferAmount){return ErrPaymentInvalid}
+ // When configured, refuse a callback for a different receiving account.
+ if account:=strings.TrimSpace(os.Getenv("SEPAY_RECEIVER_ACCOUNT"));account!=""&&strings.TrimSpace(w.AccountNumber)!=account{return ErrPaymentInvalid}
+ reference:=fmt.Sprintf("%d",w.Id)
+ bookingRef:=b.extractUUIDNoHyphens(w.Content,w.Description)
+ if bookingRef==""{return b.recordReview(ctx,reference,"",w.TransferAmount,"MISSING_BOOKING_REFERENCE")}
+ payment,err:=b.repo.FindByUUIDNoHyphens(ctx,bookingRef)
+ if err!=nil||payment==nil{
+  // Distinguish missing records from temporary database failure.
+  var id string
+  lookup:=b.db.NewRaw("SELECT id FROM bookings WHERE REPLACE(UPPER(id),'-','')=UPPER(?)",bookingRef).Scan(ctx,&id)
+  if lookup!=nil&&!errors.Is(lookup,sql.ErrNoRows){return lookup}
+  if lookup==nil{
+   var exists bool
+   if e:=b.db.NewRaw("SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id=?)",id).Scan(ctx,&exists);e!=nil{return e}
+   if exists{return err}
+  }
+  return b.recordReview(ctx,reference,id,w.TransferAmount,"PAYMENT_NOT_FOUND")
+ }
+ err=b.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  bk,err:=readCheckout(ctx,tx,payment.BookingId,true);if err!=nil{return err}
+  p:=new(entity.Payment)
+  if err=tx.NewSelect().Model(p).Where("id=?",payment.Id).For("UPDATE").Scan(ctx);err!=nil{return err}
+  if p.Status==entity.PaymentStatusCompleted{
+   if p.PaymentMethod==entity.PaymentMethodBankTransfer&&p.TransactionId!=nil&&*p.TransactionId==reference&&validAmount(w.TransferAmount,p.Amount){return nil}
+   return ErrPaymentReview
+  }
+  if !validAmount(w.TransferAmount,p.Amount){return ErrPaymentReview}
+  if p.Status!=entity.PaymentStatusPending{return ErrPaymentReview}
+  payload,err:=w.ToPayload();if err!=nil{return err}
+  return b.complete(ctx,tx,p,bk,entity.PaymentMethodBankTransfer,&reference,&payload)
+ })
+ if errors.Is(err,ErrPaymentReview)||errors.Is(err,ErrPaymentInvalid)||isIntegrityError(err){
+  return b.recordReview(ctx,reference,payment.BookingId,w.TransferAmount,"AMOUNT_STATE_REFERENCE_OR_TICKET_CONFLICT")
+ }
+ return err
+}
+func(b *paymentBiz)VerifyCryptoPayment(_ context.Context,_ *entity.CryptoVerificationRequest)error{
+ // No server-bound quote, recipient, chain and booking reference contract yet.
+ return ErrCryptoDisabled
+}
+func(b *paymentBiz)ConfirmPayment(ctx context.Context,paymentID string,method entity.PaymentMethod)error{
+ if method!=entity.PaymentMethodCash&&method!=entity.PaymentMethodBankTransfer{return ErrPaymentInvalid}
+ initial,err:=b.repo.GetById(ctx,paymentID);if err!=nil{return err}
+ err=b.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  bk,err:=readCheckout(ctx,tx,initial.BookingId,true);if err!=nil{return err}
+  if bk.BookingType!="OFFLINE"{return ErrPaymentAccess}
+  if err=authorizeCheckout(ctx,tx,bk,true);err!=nil{return err}
+  p:=new(entity.Payment)
+  if err=tx.NewSelect().Model(p).Where("id=?",paymentID).For("UPDATE").Scan(ctx);err!=nil{return err}
+  if p.Status==entity.PaymentStatusCompleted{
+   if p.PaymentMethod==method{return nil}
+   return ErrPaymentInvalid
+  }
+  return b.complete(ctx,tx,p,bk,method,nil,nil)
+ })
+ return paymentError(err)
 }
 
 // extractUUIDNoHyphens extracts 32-character UUID without hyphens from content or description
