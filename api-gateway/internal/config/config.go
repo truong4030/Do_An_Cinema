@@ -26,6 +26,7 @@ type ServerConfig struct {
 }
 
 type ServicesConfig struct {
+	CinemaService ServiceEndpoint `mapstructure:"cinema_service"`
 	AuthService         ServiceEndpoint `mapstructure:"auth_service"`
 	MovieService        ServiceEndpoint `mapstructure:"movie_service"`
 	NotificationService ServiceEndpoint `mapstructure:"notification_service"`
@@ -127,6 +128,10 @@ func setDefaults() {
 	viper.SetDefault("server.idle_timeout", 120)
 
 	// B defaults
+	viper.SetDefault("services.cinema_service.url", "http://localhost:8092")
+	viper.SetDefault("services.cinema_service.health_check_path", "/health")
+	viper.SetDefault("services.cinema_service.timeout", 15)
+	viper.SetDefault("services.cinema_service.retries", 0)
 	viper.SetDefault("services.auth_service.url", "http://localhost:3001")
 	viper.SetDefault("services.auth_service.health_check_path", "/api/auth/health")
 	viper.SetDefault("services.auth_service.timeout", 30)
