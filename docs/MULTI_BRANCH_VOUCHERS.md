@@ -11,7 +11,9 @@ Tiếp nối 0021cd9. HQ001 vẫn là rạp duy nhất mở bán; HQ002–HQ004 
 - Checkout so sánh snapshot branch của đơn với voucher_branches, đánh dấu lý do khi không hợp lệ. Confirm dùng cùng logic trong transaction có khóa voucher và đơn như trước. Trigger cinema_guard_voucher_scope kiểm tra ghi mới voucher_usages để chặn ghi sai rạp kể cả ngoài service. Không hủy lượt RESERVED/USED cũ do nâng cấp. Không đổi chính sách giảm tiền vé, giới hạn tiền thanh toán dương hoặc cơ chế voucher cho khách mới.
 - FE: Quản lý khuyến mãi có lựa chọn toàn chuỗi hoặc checkbox chi nhánh; hiển thị phạm vi trên danh sách, thẻ voucher và modal checkout. Chatbot VoucherAdvisor trả phạm vi áp dụng từ API, không tự suy đoán; tổng thanh toán dự kiến có cộng tiền bỏng nước.
 
-## Concession: lớp bảo vệ tạm thời
+## Concession: lớp bảo vệ tạm thời (Phase 4)
+
+Phần mô tả lịch sử này đã được tiếp nối bởi [Phase 5 — Kho bỏng nước theo chi nhánh](MULTI_BRANCH_CONCESSION_INVENTORY.md).
 Legacy Concession Service vẫn sử dụng concession_products.stock. Các luồng cart/read, reconcile, giao hàng, danh sách đơn, report, staff summary/in vé hiện được giới hạn bằng cinema_booking_branches về HQ001. Do đó không được trừ hoặc hoàn vào kho HQ001 nếu sau này xuất hiện đơn rạp khác trước khi cutover. Không có reserve/release đa rạp thực tế ở giai đoạn này. Kho cinema_setup_inventory của rạp DRAFT vẫn chỉ là cấu hình chuẩn bị. Cần chuyển sang số dư live theo (branch_id,product_id), ledger, API catalog theo booking, fulfillment/QR và kiểm thử giao dịch đồng thời trước mở bán. Không bỏ phase gate để dùng các chức năng chưa hoàn chỉnh.
 
 ## Triển khai dev
