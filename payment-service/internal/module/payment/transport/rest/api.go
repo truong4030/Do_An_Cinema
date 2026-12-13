@@ -170,6 +170,10 @@ func (h *handler) SePayWebhook(c *gin.Context) {
         c.JSON(http.StatusOK,gin.H{"status":"review_required"})
         return
     }
+    if errors.Is(err,business.ErrPaymentConfig){
+        c.JSON(http.StatusServiceUnavailable,gin.H{"error":"Receiving account is not configured"})
+        return
+    }
     if errors.Is(err,business.ErrPaymentInvalid){
         c.JSON(http.StatusBadRequest,gin.H{"error":"Invalid incoming transfer"})
         return
