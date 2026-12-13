@@ -107,7 +107,6 @@ const SeatGrid = ({
           <div className={`${colorScheme === 'admin' ? 'bg-gray-800' : 'bg-gray-800'} text-white py-3 px-16 rounded-lg text-sm font-medium shadow-lg`}>
             MÀN HÌNH
           </div>
-          <div className="text-center text-xs text-gray-500 mt-1"> </div>
         </div>
       )}
 
@@ -134,6 +133,7 @@ const SeatGrid = ({
                           
                           return (
                             <button
+                              type="button"
                               key={seat.id||`${row}-${seatNumber}`}
                               onClick={() => handleSeatClick(seat)}
                               disabled={!canClick}
@@ -142,7 +142,7 @@ const SeatGrid = ({
                             >
                               {isCoupleType ? (
                                 <div className="flex items-center justify-center">
-                                  <FaCouch className="w-3 h-3" />
+                                  <FaCouch className="w-3 h-3 mr-0.5" /><span>{seatNumber.padStart(2,'0')}</span>
                                 </div>
                               ) : (
                                 seatNumber.padStart(2, '0')
