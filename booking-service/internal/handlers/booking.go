@@ -151,7 +151,19 @@ func (h *BookingHandler) GetBookingByID(c echo.Context) error {
 	return response.SuccessWithMessage(c, "Booking fetched successfully", booking)
 }
 
+func canAccessTickets(c echo.Context) bool {
+	role, _ := c.Get("userRole").(string)
+	if role == "admin" { return true }
+	if role != "ticket_staff" && role != "manager_staff" { return false }
+	permissions, _ := c.Get("userPermissions").([]string)
+	for _, p := range permissions {
+		if p == "ticket_view" || p == "ticket_issue" { return true }
+	}
+	return false
+}
+
 func (h *BookingHandler) SearchTickets(c echo.Context) error {
+	if !canAccessTickets(c) { return response.Forbidden(c, "Không có quyền tra cứu vé") }
 	bookingService, err := do.Invoke[*services.BookingService](h.container)
 	if err != nil {
 		return response.InternalServerError(c, "Failed to get booking service")
@@ -160,12 +172,13 @@ func (h *BookingHandler) SearchTickets(c echo.Context) error {
 	var query struct {
 		BookingId  string `query:"booking_id"`
 		ShowtimeId string `query:"showtime_id"`
+		TicketId string `query:"ticket_id"`
 	}
 	if err := c.Bind(&query); err != nil {
 		return response.BadRequest(c, fmt.Sprintf("Invalid query parameters: %s", err.Error()))
 	}
 
-	tickets, err := bookingService.SearchTickets(c.Request().Context(), query.BookingId, query.ShowtimeId)
+	tickets, err := bookingService.SearchTickets(c.Request().Context(), query.BookingId, query.ShowtimeId, query.TicketId)
 	if err != nil {
 		fmt.Printf("ERROR SearchTickets: %v\n", err)
 		return response.ErrorWithMessage(c, fmt.Sprintf("Failed to search tickets: %s", err.Error()))
@@ -177,6 +190,7 @@ func (h *BookingHandler) SearchTickets(c echo.Context) error {
 }
 
 func (h *BookingHandler) MarkTicketAsUsed(c echo.Context) error {
+	if !canAccessTickets(c) { return response.Forbidden(c, "Không có quyền soát vé") }
 	bookingService, err := do.Invoke[*services.BookingService](h.container)
 	if err != nil {
 		return response.InternalServerError(c, "Failed to get booking service")
