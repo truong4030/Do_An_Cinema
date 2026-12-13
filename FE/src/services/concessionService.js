@@ -2,6 +2,10 @@ import apiClient from './apiClient'
 const get = async path => (await apiClient.get('/concessions'+path)).data.data
 const admin = '/admin/concessions'
 export const concessionService = {
+ staffBooking: async id => (await apiClient.get(admin+'/bookings/'+encodeURIComponent(id))).data.data,
+ staffBatch: async ids => (await apiClient.post(admin+'/bookings/batch',{booking_ids:ids})).data.data,
+ lookup: async code => (await apiClient.post(admin+'/lookup',{code})).data.data,
+ logPrint: async (bookingId,ticketIds,mode) => (await apiClient.post(admin+'/print-log',{booking_id:bookingId,ticket_ids:ticketIds,print_type:mode})).data.data,
  catalog: () => get('/catalog'),
  order: id => get('/bookings/'+encodeURIComponent(id)),
  saveCart: async (id,items) => (await apiClient.put('/concessions/bookings/'+encodeURIComponent(id),{items})).data.data,
