@@ -4,6 +4,9 @@ import { ethers } from 'ethers'
 import Toast from '../Toast'
 import apiClient from '../../services/apiClient'
 
+// Disabled until the server issues a trusted crypto quote and validates the receiver/chain.
+const CRYPTO_ENABLED = false
+
 const getBankTransferCode = (bookingId) => {
   return bookingId.replace(/-/g, '').toUpperCase()
 }
@@ -57,8 +60,10 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }, [booking])
 
   useEffect(() => {
-    fetchCryptoPrices().then()
-    checkWalletConnection().then()
+    if (CRYPTO_ENABLED) {
+      fetchCryptoPrices().then()
+      checkWalletConnection().then()
+    }
   }, [])
 
   useEffect(() => {
@@ -219,7 +224,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleCryptoPayment = async () => {
-    if (holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)) return
+    if (!CRYPTO_ENABLED || holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)) return
     if (!walletAddress) {
       showToast('Please connect your wallet first!', 'warning')
       return
@@ -291,7 +296,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleCashPayment = async () => {
-    if (!onManualConfirm) return
+    if (!onManualConfirm || holdExpired || paymentExpired || paymentSuccess) return
 
     try {
       setConfirmingManually(true)
@@ -309,11 +314,11 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleManualConfirm = async () => {
-    if (!onManualConfirm) return
+    if (!onManualConfirm || holdExpired || paymentExpired || paymentSuccess || paymentMethod !== 'vnd') return
 
     try {
       setConfirmingManually(true)
-      const method = paymentMethod === 'vnd' ? 'BANK_TRANSFER' : 'CRYPTOCURRENCY'
+      const method = 'BANK_TRANSFER'
       await onManualConfirm(method)
       setPaymentSuccess(true)
       showToast('Đã xác nhận thanh toán!', 'success')
@@ -378,8 +383,8 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           Chuyển khoản VND
         </button>
         <button
-          disabled={holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)}
-          title={(Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0) ? "Đơn có voucher hoặc bỏng nước chỉ thanh toán VND" : ""}
+          disabled={!CRYPTO_ENABLED || holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)}
+          title="Tạm dừng crypto để bảo đảm đối soát và xác thực số tiền từ máy chủ"
           onClick={() => setPaymentMethod('crypto')}
           className={`flex-1 py-3 px-6 rounded-lg font-semibold transition-colors duration-300 flex items-center justify-center gap-2 ${
             paymentMethod === 'crypto'
@@ -411,7 +416,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
             </div>
             <button
               onClick={handleCashPayment}
-              disabled={confirmingManually || paymentSuccess}
+              disabled={confirmingManually || paymentSuccess || holdExpired || paymentExpired}
               className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-700 text-white py-4 rounded-lg font-bold text-lg transition-colors duration-300"
             >
               {confirmingManually ? 'Đang xác nhận...' : paymentSuccess ? 'Đã xác nhận' : 'Đã nhận tiền mặt'}
@@ -515,7 +520,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
               <div className={`mt-6 pt-6 border-t ${borderColor}`}>
                 <button
                   onClick={handleManualConfirm}
-                  disabled={confirmingManually || paymentSuccess}
+                  disabled={confirmingManually || paymentSuccess || holdExpired || paymentExpired}
                   className="w-full bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-700 text-white py-3 rounded-lg font-semibold transition-colors duration-300"
                 >
                   {confirmingManually ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền (Thủ công)'}
@@ -529,7 +534,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           )
         )}
 
-        {paymentMethod === 'crypto' && (
+        {CRYPTO_ENABLED && paymentMethod === 'crypto' && (
           <>
             <div className="text-center mb-8">
               <h2 className={`text-2xl font-bold ${textPrimary} mb-2`}>Thanh toán bằng Cryptocurrency</h2>
@@ -620,7 +625,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
                   {isBoxOffice && onManualConfirm && (
                     <button
                       onClick={handleManualConfirm}
-                      disabled={confirmingManually || paymentSuccess}
+                      disabled={confirmingManually || paymentSuccess || holdExpired || paymentExpired}
                       className="w-full bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-700 text-white py-3 rounded-lg font-semibold transition-colors duration-300"
                     >
                       {confirmingManually ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền (Thủ công)'}
