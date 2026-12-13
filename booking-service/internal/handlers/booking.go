@@ -108,7 +108,7 @@ func (h *BookingHandler) CreateBooking(c echo.Context) error {
 	booking, err := bookingService.CreateBooking(c.Request().Context(), userId, request.ShowtimeId, request.SeatIds, request.TotalAmount, models.BookingType(bookingType))
 	if err != nil {
 		if errors.Is(err, services.ErrInvalidBookingData) {
-			return response.BadRequest(c, "Invalid booking data")
+			return response.BadRequest(c, "Thông tin đặt vé không hợp lệ: kiểm tra suất chiếu và ghế thuộc đúng phòng, còn khả dụng.")
 		}
 
 		if errors.Is(err, services.ErrSeatAlreadyBooked) {
