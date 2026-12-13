@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react'
 import { FaEdit, FaList, FaPlus, FaSearch, FaTh, FaTrash } from 'react-icons/fa'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import AdminLayout from '../../components/admin/AdminLayout'
 import SeatGrid from '../../components/SeatGrid'
 import { seatService } from '../../services/seatApi'
 import { roomService } from '../../services/roomApi'
 
 const SeatsPage = () => {
+  const [params]=useSearchParams()
   const [seats, setSeats] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [search, setSearch] = useState('')
-  const [selectedRoom, setSelectedRoom] = useState('')
+  const [selectedRoom, setSelectedRoom] = useState(params.get('roomId')||'')
   const [selectedSeatType, setSelectedSeatType] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('')
   const [selectedRow, setSelectedRow] = useState('')
@@ -72,6 +73,7 @@ const SeatsPage = () => {
 
     try {
       setLoading(true)
+      setError('')
       const response = await seatService.getSeatsByRoom(roomId)
 
       let seats = []
@@ -348,6 +350,7 @@ const SeatsPage = () => {
                   </p>
                 </div>
 
+                {roomSeats.length===0&&<p className="bg-amber-50 text-amber-800 p-3 rounded mb-4">Phòng chưa có ghế. <Link className="underline" to="/admin/rooms">Vào Quản lý phòng chiếu để khởi tạo tự động.</Link></p>}
                 <SeatGrid
                   seats={roomSeats}
                   selectedSeats={[]}
