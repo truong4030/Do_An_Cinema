@@ -28,6 +28,7 @@ type Room struct {
 	Id         string     `bun:"id,pk" json:"id"`
 	RoomNumber int        `bun:"room_number,notnull,unique" json:"room_number"`
 	Capacity   int        `bun:"capacity,notnull" json:"capacity"`
+	ActualSeats int `bun:"actual_seats,scanonly" json:"actual_seats"`
 	RoomType   RoomType   `bun:"room_type,notnull" json:"room_type"`
 	Status     RoomStatus `bun:"status,notnull,default:'ACTIVE'" json:"status"`
 	CreatedAt  time.Time  `bun:"created_at,nullzero,default:current_timestamp" json:"created_at"`
@@ -35,8 +36,8 @@ type Room struct {
 }
 
 func (r *Room) IsValid() bool {
-	if r.RoomNumber <= 0 || r.Capacity <= 0 {
+	if r.RoomNumber <= 0 || r.Capacity <= 0 || r.Capacity > 500 {
 		return false
 	}
-	return true
+	return (r.RoomType==RoomTypeStandard||r.RoomType==RoomTypeVIP||r.RoomType==RoomTypeIMAX) && (r.Status==RoomStatusActive||r.Status==RoomStatusInactive||r.Status==RoomStatusMaintenance)
 }
