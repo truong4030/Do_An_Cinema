@@ -68,7 +68,8 @@ func loadAccess(ctx context.Context,tx bun.Tx,userID string)(workspaceAccess,err
  return a,nil
 }
 func requireMember(ctx context.Context,tx bun.Tx,userID,branchID string,a workspaceAccess)error{
- if a.Role=="admin"{return nil}
+ // HQ001 remains under the legacy RBAC policy; other branches require membership.
+ if a.Role=="admin"||branchID==legacyID{return nil}
  var yes bool
  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM staff_branch_assignments WHERE user_id=? AND branch_id=?)",userID,branchID).Scan(ctx,&yes);err!=nil{return err}
  if !yes{return fail(403,"Bạn không được phân công tại chi nhánh này")}
@@ -81,7 +82,7 @@ func(s *server)workspaces(_ http.ResponseWriter,r *http.Request)(any,error){
   a,err:=loadAccess(ctx,tx,userID);if err!=nil{return err}
   rows:=[]branchRecord{}
   if a.Role=="admin"{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches ORDER BY code").Scan(ctx,&rows)
-  }else{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches WHERE id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?) ORDER BY code",userID).Scan(ctx,&rows)}
+  }else{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches WHERE id=? OR id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?) ORDER BY code",legacyID,userID).Scan(ctx,&rows)}
   if err!=nil{return err}
   for _,b:=range rows{result=append(result,workspaceBranch{branchRecord:b,workspaceAccess:a})}
   return nil
@@ -193,6 +194,9 @@ func createDraftShowtime(ctx context.Context,tx bun.Tx,b branchRecord,_ workspac
  var room existingRoom
  if err:=tx.NewRaw("SELECT id,room_number,room_type,capacity,(SELECT count(*) FROM cinema_setup_seats s WHERE s.room_id=r.id AND s.branch_id=r.branch_id) AS actual_seats FROM cinema_setup_rooms r WHERE branch_id=? AND id=?",b.ID,in.RoomID).Scan(ctx,&room);err!=nil{return nil,err}
  if room.ActualSeats!=room.Capacity{return nil,fail(409,"Phòng chưa đủ ghế")}
+ var available bool
+ if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_setup_seats WHERE branch_id=? AND room_id=? AND status='AVAILABLE')",b.ID,room.ID).Scan(ctx,&available);err!=nil{return nil,err}
+ if !available{return nil,fail(409,"Phòng không còn ghế khả dụng")}
  if (room.RoomType=="IMAX")!=(in.Format=="IMAX"){return nil,fail(400,"Định dạng IMAX phải khớp loại phòng")}
  var movie draftMovie
  if err:=tx.NewRaw("SELECT id,title,duration,status FROM movies WHERE id=? AND status IN ('SHOWING','UPCOMING') AND duration BETWEEN 1 AND 600",in.MovieID).Scan(ctx,&movie);err!=nil{return nil,err}
