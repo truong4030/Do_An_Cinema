@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"movie-service/internal/module/showtime/business"
+ roomBusiness "movie-service/internal/module/room/business"
 	"movie-service/internal/module/showtime/entity"
 
 	"github.com/google/uuid"
@@ -45,12 +46,21 @@ func (r *Repository) Create(ctx context.Context, showtime *entity.Showtime) erro
 	showtime.CreatedAt = now
 	showtime.UpdatedAt = &now
 
-	_, err := r.db.NewInsert().Model(showtime).Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to create showtime: %w", err)
-	}
+ return r.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  if err:=lockReadyRoom(ctx,tx,showtime.RoomId);err!=nil{return err}
+  _,err:=tx.NewInsert().Model(showtime).Exec(ctx);return err
+ })
+}
 
-	return nil
+func lockReadyRoom(ctx context.Context,tx bun.Tx,id string)error{
+ var capacity int
+ var status string
+ if err:=tx.NewRaw("SELECT capacity,status FROM rooms WHERE id=? FOR UPDATE",id).Scan(ctx,&capacity,&status);err!=nil{return err}
+ if status!="ACTIVE"{return roomBusiness.ErrRoomNotActive}
+ var count int
+ if err:=tx.NewRaw("SELECT count(*) FROM seats WHERE room_id=?",id).Scan(ctx,&count);err!=nil{return err}
+ if count<1||count!=capacity{return roomBusiness.ErrRoomLayoutIncomplete}
+ return nil
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
@@ -241,24 +251,14 @@ func (r *Repository) Update(ctx context.Context, showtime *entity.Showtime) erro
 	now := time.Now()
 	showtime.UpdatedAt = &now
 
-	result, err := r.db.NewUpdate().
-		Model(showtime).
-		Where("id = ?", showtime.Id).
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to update showtime: %w", err)
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return fmt.Errorf("showtime with id %s not found", showtime.Id)
-	}
-
-	return nil
+ return r.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  var oldRoom string
+  if err:=tx.NewRaw("SELECT room_id FROM showtimes WHERE id=?",showtime.Id).Scan(ctx,&oldRoom);err!=nil{return err}
+  if oldRoom!=showtime.RoomId{
+   if err:=lockReadyRoom(ctx,tx,showtime.RoomId);err!=nil{return err}
+  }
+  _,err:=tx.NewUpdate().Model(showtime).Where("id=?",showtime.Id).Exec(ctx);return err
+ })
 }
 
 func (r *Repository) CheckConflict(ctx context.Context, roomId string, startTime, endTime time.Time, excludeId string) (bool, error) {
