@@ -142,7 +142,12 @@ func loadBooking(ctx context.Context,db bun.IDB,id string,lock bool)(booking,err
 }
 func(s *server)readOrder(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
  b,err:=loadBooking(r.Context(),s.db,r.PathValue("id"),false);if err!=nil{return nil,err};if b.UserID!=a.ID{return nil,fail(403,"Đơn hàng không thuộc tài khoản")}
- o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if o.Status=="RESERVED"||o.Status=="CANCELLED"{o.PickupCode=""};return o,err
+ o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if err!=nil{return nil,err}
+ var paid bool
+ if claimable(o.Status)&&b.Status=="CONFIRMED"{
+  if err=s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount>=b.total_amount)",r.PathValue("id")).Scan(r.Context(),&paid);err!=nil{return nil,err}
+ }
+ if !paid{o.PickupCode=""};return o,nil
 }
 func(s *server)cart(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  var req struct{Items []struct{ProductID string `json:"product_id"`;Quantity int `json:"quantity"`} `json:"items"`}
@@ -189,12 +194,17 @@ func(s *server)reconcile(ctx context.Context)error{
  return s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
  // All reservation mutations lock booking first, then order, then products.
  var ids []string
- if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE (o.status='RESERVED' AND (b.status='CANCELLED' OR EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount))) OR (o.status='PAID' AND (b.status='CANCELLED' OR NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount))) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
+ if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE (o.status='RESERVED' AND b.status<>'CANCELLED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) OR (o.status IN ('RESERVED','PAID') AND b.status='CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) OR (o.status='PAID' AND b.status<>'CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
  for _,id:=range ids{
  var completed bool;if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount>=b.total_amount)",id).Scan(ctx,&completed);err!=nil{return err}
  var bookingStatus string;if err:=tx.NewRaw("SELECT status FROM bookings WHERE id=?",id).Scan(ctx,&bookingStatus);err!=nil{return err}
  if completed&&bookingStatus!="CANCELLED"{if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='PAID',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total>0",id);err!=nil{return err};if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total=0",id);err!=nil{return err};continue}
  o,err:=getOrder(ctx,tx,id);if err!=nil{return err}
+ if bookingStatus=="CANCELLED"{
+  var anyCompleted bool
+  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id=? AND status='COMPLETED')",id).Scan(ctx,&anyCompleted);err!=nil{return err}
+  if anyCompleted{continue} // Paid cancellations require a separate refund/reconciliation process.
+ }
  if bookingStatus!="CANCELLED"{
   if o.Status=="PAID"{if _,err=tx.ExecContext(ctx,"UPDATE concession_orders SET status='RESERVED',updated_at=now() WHERE booking_id=? AND status='PAID'",id);err!=nil{return err}}
   continue
