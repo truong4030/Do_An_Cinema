@@ -39,3 +39,6 @@ Mỗi bước phải thành công trước bước tiếp theo. Smoke SQL chỉ 
 
 ## Phase 6B / tiếp theo
 Cần rà soát movie-service, booking/POS, payment, worker, ticket/QR, analytics và chatbot theo branch, đổi room_number uniqueness trong live schema, chuyển nguyên ID phòng/ghế/lịch vào bảng vận hành trong transaction, đồng bộ các thao tác staff và kiểm thử phân quyền. Chỉ bỏ activation gate sau kiểm thử tích hợp đầy đủ. Phase 6A không tuyên bố đã thực hiện promotion vào bảng live hoặc cho khách mua vé tại HQ002–HQ004.
+
+## Phase 6B implementation
+[Controlled physical promotion](MULTI_BRANCH_LIVE_PROMOTION.md) supersedes the previous proposed next step. Branch activation is still locked.
