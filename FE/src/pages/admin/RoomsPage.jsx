@@ -12,6 +12,8 @@ import LoadingSpinner from '../../components/common/LoadingSpinner'
 const RoomsPage = () => {
   const navigate = useNavigate()
   const [rooms, setRooms] = useState([])
+  const [repairing,setRepairing]=useState('')
+  const [notice,setNotice]=useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -26,6 +28,7 @@ const RoomsPage = () => {
   const fetchRooms = async () => {
     try {
       setLoading(true)
+      setError('')
       const response = await roomService.getRooms(
         currentPage,
         10,
@@ -69,6 +72,17 @@ const RoomsPage = () => {
       alert('Có lỗi xảy ra khi xóa phòng')
       console.error('Error deleting room:', err)
     }
+  }
+
+  const repair=async(room,initialize)=>{
+    if(!window.confirm(initialize?'Khởi tạo '+room.capacity+' vị trí cho phòng '+room.room_number+'?':'Đổi sức chứa khai báo thành '+room.actual_seats+' vị trí hiện hữu? Không xóa hay tạo lại ghế.'))return
+    setRepairing(room.id);setNotice('')
+    try{
+      const result=await (initialize?roomService.initializeSeats(room.id):roomService.syncCapacity(room.id))
+      if(!result.success)throw new Error(result.message||'Không thể cập nhật sơ đồ')
+      setNotice('Đã cập nhật sơ đồ phòng '+room.room_number)
+      await fetchRooms()
+    }catch(e){setNotice(e.response?.data?.message||e.message||'Không thể cập nhật sơ đồ')}finally{setRepairing('')}
   }
 
   const getStatusColor = (status) => {
@@ -120,6 +134,15 @@ const RoomsPage = () => {
       render: (room) => (
         <div className="text-sm text-gray-900">{room.capacity} ghế</div>
       )
+    },
+    {
+      label:'Ghế thực tế',
+      render:room=><div className="space-y-1 text-sm">
+        <b>{room.actual_seats??'—'} / {room.capacity}</b>
+        {room.actual_seats===0?<div className="text-red-700">Chưa khởi tạo</div>:room.actual_seats!==room.capacity?<div className="text-amber-700">Lệch sức chứa</div>:<div className="text-green-700">Đủ ghế</div>}
+        {room.actual_seats===0&&<button type="button" disabled={!!repairing} onClick={()=>repair(room,true)} className="text-blue-700 underline disabled:opacity-50">Khởi tạo ghế</button>}
+        {room.actual_seats>0&&room.actual_seats!==room.capacity&&<button type="button" disabled={!!repairing} onClick={()=>repair(room,false)} className="text-blue-700 underline disabled:opacity-50">Đồng bộ sức chứa</button>}
+      </div>
     },
     {
       label: 'Trạng thái',
@@ -202,6 +225,7 @@ const RoomsPage = () => {
           </div>
         </Card>
 
+        {notice&&<p role="status" className="bg-blue-50 p-3 rounded text-blue-900">{notice}</p>}
         {loading ? (
           <LoadingSpinner size="lg" text="Đang tải danh sách phòng chiếu..." />
         ) : error ? (
@@ -219,9 +243,10 @@ const RoomsPage = () => {
             <DataTable
               columns={columns}
               data={rooms}
+              onView={room=>navigate('/admin/seats?roomId='+encodeURIComponent(room.id))}
               onEdit={handleEdit}
               onDelete={handleDelete}
-              actions={['edit', 'delete']}
+              actions={['view', 'edit', 'delete']}
               emptyMessage="Không có phòng nào"
               loading={loading}
             />
