@@ -223,21 +223,23 @@ export default function AdminLayout({ children }) {
         </div>
       </header>
 
-      <div className="flex">
+      <div className="flex items-start">
+        {isSidebarOpen && (
+          <div
+            className="lg:hidden fixed inset-x-0 top-16 bottom-0 bg-gray-900/50 backdrop-blur-sm z-30"
+            onClick={() => setIsSidebarOpen(false)}
+            aria-hidden="true"
+          />
+        )}
         <aside
-          className={`${
-            isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-          } ${isSidebarOpen ? 'lg:w-64' : 'lg:w-0'} fixed lg:static z-40 w-64 shrink-0 h-[calc(100vh-4rem)] transition-all duration-300 bg-white border-r border-gray-200 overflow-y-scroll overflow-x-hidden overscroll-contain`}
+          aria-label="Thanh điều hướng quản trị"
+          aria-hidden={!isSidebarOpen}
+          className={`${isSidebarOpen ? 'translate-x-0 lg:w-64 border-r' : '-translate-x-full lg:translate-x-0 lg:w-0'} fixed lg:sticky top-16 left-0 self-start z-40 w-64 shrink-0 h-[calc(100vh-4rem)] transition-all duration-300 bg-white border-gray-200 overflow-hidden`}
+          style={{ height: 'calc(100dvh - 4rem)' }}
         >
           {isSidebarOpen && (
-            <div
-              className="lg:hidden fixed inset-0 bg-gray-900/50 backdrop-blur-sm z-30"
-              onClick={() => setIsSidebarOpen(false)}
-            />
-          )}
-
-          <div className="relative z-40 h-full bg-white">
-            <nav className="py-6 pb-8">
+          <div className="flex flex-col h-full min-h-0 w-64 bg-white">
+            <nav aria-label="Danh mục chức năng" className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain py-4">
               <div className="px-4 flex flex-col gap-1">
                 {navItems.map((item) => {
                   const IconComponent = item.icon
@@ -269,8 +271,12 @@ export default function AdminLayout({ children }) {
                 })}
               </div>
             </nav>
-
+            <footer className="shrink-0 px-3 py-3 bg-gray-50 border-t border-gray-200 text-center text-xs text-gray-500">
+              <p className="m-0">HQ Cinema Admin v1.0</p>
+              <p className="mt-1 mb-0">© 2026 All rights reserved</p>
+            </footer>
           </div>
+          )}
         </aside>
 
         <main className="flex-1 min-w-0 min-h-[calc(100vh-4rem)] bg-gray-50">
