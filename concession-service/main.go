@@ -89,10 +89,13 @@ func(s *server)handle(permission string,h endpoint)http.HandlerFunc{
 }
 const columns="id,name,category,description,image_url,price,stock,active"
 func(s *server)catalog(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
- rows:=[]product{};err:=s.db.NewRaw("SELECT "+columns+" FROM concession_products WHERE active AND stock>0 ORDER BY category,name").Scan(r.Context(),&rows);return rows,err
+ id,err:=requestedBranch(r);if err!=nil{return nil,err}
+ if err=activeBranch(r.Context(),s.db,id);err!=nil{return nil,err}
+ return branchCatalog(r.Context(),s.db,id,true)
 }
-func(s *server)adminCatalog(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
- rows:=[]product{};err:=s.db.NewRaw("SELECT "+columns+" FROM concession_products ORDER BY category,name").Scan(r.Context(),&rows);return rows,err
+func(s *server)adminCatalog(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
+ id,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
+ return branchCatalog(r.Context(),s.db,id,false)
 }
 func validateProduct(p product)error{
  if strings.TrimSpace(p.Name)==""||len(p.Name)>200||len(p.Description)>2000||len(p.ImageURL)>2000||p.Price<=0||p.Price>10000000{return fail(400,"Thông tin sản phẩm không hợp lệ")}
@@ -103,6 +106,8 @@ func(s *server)saveProduct(w http.ResponseWriter,r *http.Request,a actor)(any,er
  var p product;if err:=decode(w,r,&p);err!=nil{return nil,err};if err:=validateProduct(p);err!=nil{return nil,err}
  id:=r.PathValue("id");ctx:=r.Context()
  err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+ branchID,err:=staffBranch(ctx,tx,r,a);if err!=nil{return err}
+ if branchID!=legacyBranchID{return fail(409,"Quản lý danh mục chung tại HQ001; cấu hình giá theo chi nhánh tại kho")}
  if id==""{
  if p.Stock<0||p.Stock>1000000{return fail(400,"Tồn kho không hợp lệ")}
  p.ID=uuid.NewString()
@@ -121,9 +126,15 @@ func(s *server)adjust(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  if req.Delta==0||req.Delta < -1000000||req.Delta>1000000||strings.TrimSpace(req.Reason)==""||len(req.Reason)>200{return nil,fail(400,"Nhập số lượng và lý do điều chỉnh")}
  id:=r.PathValue("id");ctx:=r.Context()
  err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
- res,err:=tx.ExecContext(ctx,"UPDATE concession_products SET stock=stock+?,updated_at=now() WHERE id=? AND stock+? BETWEEN 0 AND 1000000",req.Delta,id,req.Delta);if err!=nil{return err}
- n,_:=res.RowsAffected();if n!=1{return fail(409,"Không đủ tồn kho hoặc sản phẩm không tồn tại")}
- _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,actor_id) VALUES(?,?,?,?)",id,req.Delta,req.Reason,a.ID);return err
+ branchID,err:=staffBranch(ctx,tx,r,a);if err!=nil{return err}
+ p,err:=lockBranchProduct(ctx,tx,branchID,id);if err!=nil{return err}
+ // Reserve headroom for items that may still be returned after cancellation.
+ var held int64
+ if err=tx.NewRaw("SELECT coalesce(sum(i.quantity),0)::bigint FROM concession_order_items i JOIN concession_orders o ON o.booking_id=i.booking_id JOIN cinema_booking_branches b ON b.booking_id=i.booking_id WHERE b.branch_id=? AND i.product_id=? AND o.status IN ('RESERVED','PAID')",branchID,id).Scan(ctx,&held);err!=nil{return err}
+ next:=int64(p.Stock)+int64(req.Delta)
+ if next<0||next+held>1000000{return fail(409,"Tồn kho không hợp lệ hoặc vượt giới hạn sau khi tính hàng đang giữ")}
+ if err=changeBranchStock(ctx,tx,branchID,id,req.Delta);err!=nil{return err}
+ return logBranchStock(ctx,tx,branchID,id,req.Delta,req.Reason,nil,&a.ID)
  });return true,err
 }
 func getOrder(ctx context.Context,db bun.IDB,id string)(order,error){
@@ -133,11 +144,11 @@ func getOrder(ctx context.Context,db bun.IDB,id string)(order,error){
  err=db.NewRaw("SELECT product_id,name,unit_price,quantity FROM concession_order_items WHERE booking_id=? ORDER BY product_id",id).Scan(ctx,&o.Items)
  return o,err
 }
-type booking struct{ UserID,Status,BookingType,CheckoutStatus string; CreatedAt time.Time; TicketAmount int64; ConcessionAmount int64 }
+type booking struct{ UserID,Status,BookingType,CheckoutStatus,BranchID string; CreatedAt time.Time; TicketAmount int64; ConcessionAmount int64 }
 func loadBooking(ctx context.Context,db bun.IDB,id string,lock bool)(booking,error){
  var b booking
- q:="SELECT user_id,status,booking_type,checkout_status,created_at,round(coalesce(original_amount,total_amount))::bigint AS ticket_amount,round(concession_amount)::bigint AS concession_amount FROM bookings WHERE id=? AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=bookings.id AND cb.branch_id='00000000-0000-4000-8000-000000000001')"
- if lock{q+=" FOR UPDATE"}
+ q:="SELECT b.user_id,b.status,b.booking_type,b.checkout_status,b.created_at,round(coalesce(b.original_amount,b.total_amount))::bigint AS ticket_amount,round(b.concession_amount)::bigint AS concession_amount,cb.branch_id FROM bookings b JOIN cinema_booking_branches cb ON cb.booking_id=b.id WHERE b.id=?"
+ if lock{q+=" FOR UPDATE OF b"}
  err:=db.NewRaw(q,id).Scan(ctx,&b);return b,err
 }
 func(s *server)readOrder(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
@@ -159,6 +170,8 @@ func(s *server)cart(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
  b,err:=loadBooking(ctx,tx,id,true);if err!=nil{return err}
  if b.UserID!=a.ID{return fail(403,"Đơn hàng không thuộc tài khoản")}
+ if err=activeBranch(ctx,tx,b.BranchID);err!=nil{return err}
+ if b.BookingType=="OFFLINE"{if err=requireStaffBranch(ctx,tx,a,b.BranchID);err!=nil{return err}}
  if b.Status!="PENDING"||time.Since(b.CreatedAt)>=5*time.Minute{return fail(409,"Đơn đặt vé đã hết hạn")}
  if b.BookingType=="ONLINE"&&b.CheckoutStatus!="PENDING"{return fail(409,"Đơn đã xác nhận")}
  if b.BookingType=="OFFLINE"&&!s.allowed(ctx,a,"ticket_issue"){return fail(403,"Không có quyền bán tại quầy")}
@@ -172,13 +185,13 @@ func(s *server)cart(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  result=order{BookingID:id,PickupCode:old.PickupCode,Status:"RESERVED",Items:[]item{}}
  if result.PickupCode==""{result.PickupCode=uuid.NewString()}
  for _,k:=range keys{
- var p product;if err=tx.NewRaw("SELECT "+columns+" FROM concession_products WHERE id=? FOR UPDATE",k).Scan(ctx,&p);err!=nil{return err}
+ p,err:=lockBranchProduct(ctx,tx,b.BranchID,k);if err!=nil{return err}
  qty:=wanted[k];oldQty:=previous[k].Quantity;delta:=oldQty-qty
  if qty>0&&!p.Active{return fail(409,"Sản phẩm đã ngừng bán: "+p.Name)}
  if p.Stock+delta<0{return fail(409,"Không đủ hàng: "+p.Name)}
  if delta!=0{
- if _,err=tx.ExecContext(ctx,"UPDATE concession_products SET stock=stock+?,updated_at=now() WHERE id=?",delta,k);err!=nil{return err}
- if _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,booking_id,actor_id) VALUES(?,?,'RESERVE_ADJUST',?,?)",k,delta,id,a.ID);err!=nil{return err}
+ if err=changeBranchStock(ctx,tx,b.BranchID,k,delta);err!=nil{return err}
+ if err=logBranchStock(ctx,tx,b.BranchID,k,delta,"RESERVE_ADJUST",&id,&a.ID);err!=nil{return err}
  }
  if qty>0{result.Items=append(result.Items,item{k,p.Name,p.Price,qty});result.Total+=p.Price*int64(qty)}
  }
@@ -194,10 +207,10 @@ func(s *server)reconcile(ctx context.Context)error{
  return s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
  // All reservation mutations lock booking first, then order, then products.
  var ids []string
- if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id='00000000-0000-4000-8000-000000000001') AND ((o.status='RESERVED' AND b.status<>'CANCELLED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) OR (o.status IN ('RESERVED','PAID') AND b.status='CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) OR (o.status='PAID' AND b.status<>'CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount))) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
+ if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id JOIN cinema_booking_branches cb ON cb.booking_id=b.id WHERE ((o.status='RESERVED' AND b.status<>'CANCELLED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) OR (o.status IN ('RESERVED','PAID') AND b.status='CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) OR (o.status='PAID' AND b.status<>'CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount))) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
  for _,id:=range ids{
  var completed bool;if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount>=b.total_amount)",id).Scan(ctx,&completed);err!=nil{return err}
- var bookingStatus string;if err:=tx.NewRaw("SELECT status FROM bookings WHERE id=?",id).Scan(ctx,&bookingStatus);err!=nil{return err}
+ var bookingStatus,branchID string;if err:=tx.NewRaw("SELECT b.status,cb.branch_id FROM bookings b JOIN cinema_booking_branches cb ON cb.booking_id=b.id WHERE b.id=?",id).Scan(ctx,&bookingStatus,&branchID);err!=nil{return err}
  if completed&&bookingStatus!="CANCELLED"{if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='PAID',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total>0",id);err!=nil{return err};if _,err:=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=? AND status='RESERVED' AND total=0",id);err!=nil{return err};continue}
  o,err:=getOrder(ctx,tx,id);if err!=nil{return err}
  if bookingStatus=="CANCELLED"{
@@ -211,26 +224,28 @@ func(s *server)reconcile(ctx context.Context)error{
  }
  if o.Status!="RESERVED"&&o.Status!="PAID"{continue}
  for _,v:=range o.Items{
- if _,err=tx.ExecContext(ctx,"UPDATE concession_products SET stock=stock+?,updated_at=now() WHERE id=?",v.Quantity,v.ProductID);err!=nil{return err}
- if _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,delta,reason,booking_id) VALUES(?,?,'RELEASE',?)",v.ProductID,v.Quantity,id);err!=nil{return err}
+ if err=changeBranchStock(ctx,tx,branchID,v.ProductID,v.Quantity);err!=nil{return err}
+ if err=logBranchStock(ctx,tx,branchID,v.ProductID,v.Quantity,"RELEASE",&id,nil);err!=nil{return err}
  }
  if _,err=tx.ExecContext(ctx,"UPDATE concession_orders SET status='CANCELLED',updated_at=now() WHERE booking_id=?",id);err!=nil{return err}
  };return nil
  })
 }
-func(s *server)orders(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
- rows:=[]order{};err:=s.db.NewRaw("SELECT booking_id,pickup_code,status,total FROM concession_orders WHERE total>0 AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=concession_orders.booking_id AND cb.branch_id='00000000-0000-4000-8000-000000000001') ORDER BY created_at DESC LIMIT 200").Scan(r.Context(),&rows)
+func(s *server)orders(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
+ branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
+ rows:=[]order{};err=s.db.NewRaw("SELECT o.booking_id,o.pickup_code,o.status,o.total FROM concession_orders o JOIN cinema_booking_branches cb ON cb.booking_id=o.booking_id WHERE o.total>0 AND cb.branch_id=? ORDER BY o.created_at DESC LIMIT 200",branchID).Scan(r.Context(),&rows)
  if err!=nil{return nil,err};for i:=range rows{v,err:=getOrder(r.Context(),s.db,rows[i].BookingID);if err!=nil{return nil,err};rows[i]=v};return rows,nil
 }
-func(s *server)fulfill(w http.ResponseWriter,r *http.Request,_ actor)(any,error){
+func(s *server)fulfill(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  var req struct{Code string `json:"code"`;Status string `json:"status"`}
  if err:=decode(w,r,&req);err!=nil{return nil,err}
  prev:=map[string]string{"PREPARING":"PAID","READY":"PREPARING","COLLECTED":"READY"}[req.Status]
  req.Code=strings.ToLower(strings.TrimSpace(req.Code))
  if prev==""||!validID(req.Code){return nil,fail(400,"Trạng thái hoặc mã không hợp lệ")}
  err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
+  branchID,err:=staffBranch(ctx,tx,r,a);if err!=nil{return err}
   var id string
-  if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.pickup_code=? AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id='00000000-0000-4000-8000-000000000001') FOR UPDATE OF b",req.Code).Scan(ctx,&id);err!=nil{return err}
+  if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id JOIN cinema_booking_branches cb ON cb.booking_id=b.id WHERE o.pickup_code=? AND cb.branch_id=? FOR UPDATE OF b",req.Code,branchID).Scan(ctx,&id);err!=nil{return err}
   res,err:=tx.ExecContext(ctx,"UPDATE concession_orders o SET status=?,updated_at=now() WHERE o.booking_id=? AND o.status=? AND o.total>0 AND EXISTS(SELECT 1 FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.id=o.booking_id AND b.status='CONFIRMED' AND p.status='COMPLETED' AND p.amount>=b.total_amount)",req.Status,id,prev)
   if err!=nil{return err};n,err:=res.RowsAffected();if err!=nil{return err}
   if n!=1{return fail(409,"Đơn chưa thanh toán, không đúng trạng thái hoặc đã được giao")}
@@ -238,9 +253,10 @@ func(s *server)fulfill(w http.ResponseWriter,r *http.Request,_ actor)(any,error)
  })
  return true,err
 }
-func(s *server)report(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
+func(s *server)report(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
+ branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
  type summary struct{Orders int64 `json:"orders"`;Revenue int64 `json:"revenue"`}
- var v summary;err:=s.db.NewRaw("SELECT count(*) AS orders,coalesce(sum(o.total),0)::bigint AS revenue FROM concession_orders o WHERE o.total>0 AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=o.booking_id AND cb.branch_id='00000000-0000-4000-8000-000000000001') AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=o.booking_id AND p.status='COMPLETED')").Scan(r.Context(),&v);return v,err
+ var v summary;err=s.db.NewRaw("SELECT count(*) AS orders,coalesce(sum(o.total),0)::bigint AS revenue FROM concession_orders o JOIN cinema_booking_branches cb ON cb.booking_id=o.booking_id WHERE o.total>0 AND cb.branch_id=? AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=o.booking_id AND p.status='COMPLETED')",branchID).Scan(r.Context(),&v);return v,err
 }
 func main(){
  dsn,secret:=os.Getenv("DB_DSN"),os.Getenv("JWT_SECRET");if dsn==""||secret==""{log.Fatal("DB_DSN and JWT_SECRET required")}
@@ -249,6 +265,7 @@ func main(){
  mux.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){if err:=db.PingContext(r.Context());err!=nil{writeErr(w,err);return};output(w,200,map[string]string{"status":"ok"})})
  mux.HandleFunc("GET /api/v1/concessions/catalog",s.handle("public",s.catalog))
  mux.HandleFunc("GET /api/v1/concessions/bookings/{id}",s.handle("auth",s.readOrder))
+ mux.HandleFunc("GET /api/v1/concessions/bookings/{id}/catalog",s.handle("auth",s.bookingCatalog))
  mux.HandleFunc("PUT /api/v1/concessions/bookings/{id}",s.handle("auth",s.cart))
  mux.HandleFunc("POST /api/v1/admin/concessions/bookings/batch",s.handle("auth",s.staffBatch))
  mux.HandleFunc("GET /api/v1/admin/concessions/bookings/{id}",s.handle("auth",s.staffBooking))
