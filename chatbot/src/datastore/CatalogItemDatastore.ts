@@ -63,9 +63,10 @@ export class CatalogItemDatastore {
     }
 
     async deleteItem(id: string): Promise<boolean> {
-        const result = await this.pool.query('DELETE FROM chatbot_catalog_items WHERE id = $1 AND item_type = 'service'', [
-            id,
-        ])
+        const result = await this.pool.query(
+            'DELETE FROM chatbot_catalog_items WHERE id = $1 AND item_type = $2',
+            [id, 'service'],
+        )
         return (result.rowCount || 0) > 0
     }
 }
