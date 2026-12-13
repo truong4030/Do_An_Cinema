@@ -33,9 +33,9 @@ func CreateCinemaBranchTables(ctx context.Context,db *bun.DB)error{
      branch_id text NOT NULL REFERENCES cinema_branches(id),
      CONSTRAINT cinema_room_phase_one_gate CHECK(branch_id='00000000-0000-4000-8000-000000000001'))`,
    `INSERT INTO cinema_room_branches(room_id,branch_id)
-    SELECT id,'00000000-0000-4000-8000-000000000001' FROM rooms ON CONFLICT(room_id) DO NOTHING`,
+    SELECT r.id,coalesce(to_jsonb(r)->>'branch_id','00000000-0000-4000-8000-000000000001') FROM rooms r ON CONFLICT(room_id) DO NOTHING`,
    `CREATE OR REPLACE FUNCTION cinema_assign_legacy_room() RETURNS trigger LANGUAGE plpgsql AS $cinema_room$
-    BEGIN INSERT INTO cinema_room_branches(room_id,branch_id) VALUES(NEW.id,'00000000-0000-4000-8000-000000000001')
+    BEGIN INSERT INTO cinema_room_branches(room_id,branch_id) VALUES(NEW.id,coalesce(to_jsonb(NEW)->>'branch_id','00000000-0000-4000-8000-000000000001'))
     ON CONFLICT(room_id) DO NOTHING; RETURN NEW; END; $cinema_room$`,
    `DROP TRIGGER IF EXISTS cinema_assign_legacy_room_trigger ON rooms`,
    `CREATE TRIGGER cinema_assign_legacy_room_trigger AFTER INSERT ON rooms FOR EACH ROW EXECUTE FUNCTION cinema_assign_legacy_room()`,
