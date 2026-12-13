@@ -64,7 +64,7 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
     return token ? children : <Navigate to="/login" replace />
   }
 
-  const AdminRoute = ({ children }) => {
+  const AdminRoute = ({ children, permission }) => {
     if (!adminToken) {
       return <Navigate to="/admin/login" replace />
     }
@@ -78,6 +78,9 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       return <Navigate to="/admin/login" replace />
     }
 
+    if (permission && adminUser.role !== 'admin' && !adminUser.permissions?.includes(permission)) {
+      return <Navigate to="/admin/dashboard" replace />
+    }
     return children
   }
 
@@ -87,8 +90,8 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
     }
 
     const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}')
-    const hasAllowedRole = adminUser.role === 'ticket_staff' || adminUser.role === 'admin'
-    const hasPermission = adminUser.permissions?.includes(permission)
+    const hasAllowedRole = adminUser.role === 'ticket_staff' || adminUser.role === 'admin' || (permission === 'ticket_view' && adminUser.role === 'manager_staff')
+    const hasPermission = adminUser.role === 'admin' || adminUser.permissions?.includes(permission)
     if (!hasAllowedRole || !hasPermission) {
       return <Navigate to={adminUser.role === 'ticket_staff' ? '/' : '/admin/dashboard'} replace />
     }
@@ -143,7 +146,7 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route path="/my-vouchers" element={<ProtectedRoute><VouchersPage wallet /></ProtectedRoute>} />
       <Route path="/booking/:bookingId/checkout" element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
       <Route path="/admin/concessions" element={<ManagerRoute><ConcessionManagementPage /></ManagerRoute>} />
-      <Route path="/admin/concession-orders" element={<AdminRoute><ConcessionOrdersPage /></AdminRoute>} />
+      <Route path="/admin/concession-orders" element={<AdminRoute permission="concession_fulfill"><ConcessionOrdersPage /></AdminRoute>} />
       <Route path="/admin/vouchers" element={<ManagerRoute><VoucherManagementPage /></ManagerRoute>} />
       <Route
         path="/profile"
