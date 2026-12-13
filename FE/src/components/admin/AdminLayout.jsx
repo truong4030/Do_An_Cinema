@@ -227,7 +227,7 @@ export default function AdminLayout({ children }) {
         <aside
           className={`${
             isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-          } ${isSidebarOpen ? 'lg:w-64' : 'lg:w-0'} fixed lg:static z-40 w-64 shrink-0 h-[calc(100vh-4rem)] transition-all duration-300 bg-white border-r border-gray-200 overflow-y-auto overflow-x-hidden`}
+          } ${isSidebarOpen ? 'lg:w-64' : 'lg:w-0'} fixed lg:static z-40 w-64 shrink-0 h-[calc(100vh-4rem)] transition-all duration-300 bg-white border-r border-gray-200 overflow-y-scroll overflow-x-hidden overscroll-contain`}
         >
           {isSidebarOpen && (
             <div
@@ -237,7 +237,7 @@ export default function AdminLayout({ children }) {
           )}
 
           <div className="relative z-40 h-full bg-white">
-            <nav className="py-6">
+            <nav className="py-6 pb-8">
               <div className="px-4 flex flex-col gap-1">
                 {navItems.map((item) => {
                   const IconComponent = item.icon
