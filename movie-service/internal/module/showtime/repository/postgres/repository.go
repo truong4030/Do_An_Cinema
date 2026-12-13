@@ -173,7 +173,7 @@ func (r *Repository) GetMany(ctx context.Context, limit, offset int, search, mov
 func (r *Repository) GetTotalCount(ctx context.Context, search, movieId, roomId string, format entity.ShowtimeFormat, status entity.ShowtimeStatus, dateFrom, dateTo *time.Time, excludeEnded bool) (int, error) {
 	query := r.roDb.
 		NewSelect().
-		Model((*entity.Showtime)(nil))
+		Model((*entity.Showtime)(nil)).Where(legacyShowtimeScope)
 
 	if excludeEnded {
 		query = query.Where("st.end_time > ?", time.Now())
