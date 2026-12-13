@@ -145,7 +145,7 @@ func (h *handler) CreateShowtime(c *gin.Context) {
 			return
 		}
 
-		if errors.Is(err,roomBusiness.ErrRoomLayoutIncomplete){response.BadRequest(c,err.Error());return}
+		if errors.Is(err,roomBusiness.ErrRoomLayoutIncomplete)||errors.Is(err,roomBusiness.ErrRoomNotActive)||errors.Is(err,business.ErrRoomNotActive){response.BadRequest(c,err.Error());return}
  response.ErrorWithMessage(c, "Failed to create showtime")
 		return
 	}
@@ -185,7 +185,7 @@ func (h *handler) UpdateShowtime(c *gin.Context) {
 			return
 		}
 
-		if errors.Is(err,roomBusiness.ErrRoomLayoutIncomplete){response.BadRequest(c,err.Error());return}
+		if errors.Is(err,roomBusiness.ErrRoomLayoutIncomplete)||errors.Is(err,roomBusiness.ErrRoomNotActive)||errors.Is(err,business.ErrRoomNotActive){response.BadRequest(c,err.Error());return}
  response.ErrorWithMessage(c, "Failed to update showtime")
 		return
 	}
