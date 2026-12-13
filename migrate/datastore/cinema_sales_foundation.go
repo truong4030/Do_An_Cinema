@@ -10,6 +10,7 @@ import (
 func CreateCinemaSalesFoundation(ctx context.Context,db *bun.DB)error{
  return db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
   for _,q:=range []string{
+   `SET LOCAL lock_timeout = '10s'`,
    `CREATE TABLE IF NOT EXISTS cinema_booking_branches (
     booking_id text PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
     branch_id text NOT NULL REFERENCES cinema_branches(id),
@@ -64,6 +65,14 @@ func CreateCinemaSalesFoundation(ctx context.Context,db *bun.DB)error{
     END; $showtime_guard$`,
    `DROP TRIGGER IF EXISTS cinema_guard_showtime_room_trigger ON showtimes`,
    `CREATE TRIGGER cinema_guard_showtime_room_trigger BEFORE UPDATE OF room_id ON showtimes FOR EACH ROW EXECUTE FUNCTION cinema_guard_showtime_room()`,
+   `CREATE OR REPLACE FUNCTION cinema_guard_branch_snapshot() RETURNS trigger LANGUAGE plpgsql AS $snapshot_guard$
+    BEGIN
+     IF NEW.branch_id IS DISTINCT FROM OLD.branch_id OR NEW.booking_id IS DISTINCT FROM OLD.booking_id
+     THEN RAISE EXCEPTION 'Cannot change booking branch attribution' USING ERRCODE='23514'; END IF;
+     RETURN NEW;
+    END; $snapshot_guard$`,
+   `DROP TRIGGER IF EXISTS cinema_guard_branch_snapshot_trigger ON cinema_booking_branches`,
+   `CREATE TRIGGER cinema_guard_branch_snapshot_trigger BEFORE UPDATE ON cinema_booking_branches FOR EACH ROW EXECUTE FUNCTION cinema_guard_branch_snapshot()`,
    // New branch preparations are explicitly separate from the live HQ001 stock.
    `CREATE TABLE IF NOT EXISTS cinema_setup_inventory (
      branch_id text NOT NULL REFERENCES cinema_branches(id),
@@ -90,11 +99,12 @@ func CreateCinemaSalesFoundation(ctx context.Context,db *bun.DB)error{
 func DropCinemaSalesFoundation(ctx context.Context,db *bun.DB)error{
  return db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
   for _,q:=range []string{
+   "DROP TRIGGER IF EXISTS cinema_guard_branch_snapshot_trigger ON cinema_booking_branches",
    "DROP TRIGGER IF EXISTS cinema_guard_showtime_room_trigger ON showtimes",
    "DROP TRIGGER IF EXISTS cinema_guard_booking_seat_trigger ON booking_seats",
    "DROP TRIGGER IF EXISTS cinema_guard_booking_showtime_trigger ON bookings",
    "DROP TRIGGER IF EXISTS cinema_snapshot_booking_branch_trigger ON bookings",
-   "DROP FUNCTION IF EXISTS cinema_guard_showtime_room(), cinema_guard_booking_seat(), cinema_guard_booking_showtime(), cinema_snapshot_booking_branch()",
+   "DROP FUNCTION IF EXISTS cinema_guard_branch_snapshot(), cinema_guard_showtime_room(), cinema_guard_booking_seat(), cinema_guard_booking_showtime(), cinema_snapshot_booking_branch()",
    "DROP TABLE IF EXISTS cinema_setup_inventory_log, cinema_setup_inventory, cinema_booking_branches",
   }{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
   return nil
