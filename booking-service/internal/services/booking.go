@@ -280,7 +280,8 @@ func(s *BookingService)UpdateBookingStatus(ctx context.Context,id,status string)
   }
   if bk.Status=="CANCELLED"{return nil}
   if bk.Status!="PENDING"{return ErrInvalidBookingData}
-  _,err:=tx.ExecContext(ctx,"UPDATE bookings SET status='CANCELLED',updated_at=now() WHERE id=?",id)
+  if _,err:=tx.ExecContext(ctx,"UPDATE bookings SET status='CANCELLED',updated_at=now() WHERE id=?",id);err!=nil{return err}
+  _,err:=tx.ExecContext(ctx,"UPDATE payments SET status='FAILED',updated_at=now() WHERE booking_id=? AND status='PENDING'",id)
   return err
  })
  return uid,err
