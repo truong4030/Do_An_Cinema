@@ -61,13 +61,9 @@ func GetBookedSeatsForShowtime(ctx context.Context, db bun.IDB, showtimeId strin
 		BookingId string `bun:"booking_id"`
 	}
 
-	err := db.NewSelect().
-		TableExpr("tickets t").
-		Column("t.seat_id", "t.booking_id").
-		Join("INNER JOIN bookings b ON b.id = t.booking_id").
-		Where("b.showtime_id = ?", showtimeId).
-		Where("b.status IN (?, ?)", models.BookingStatusPending, models.BookingStatusConfirmed).
-		Scan(ctx, &results)
+	err := db.NewRaw(`SELECT bs.seat_id,bs.booking_id FROM booking_seats bs JOIN bookings b ON b.id=bs.booking_id
+ WHERE b.showtime_id=? AND b.status IN ('PENDING','CONFIRMED')
+ UNION SELECT t.seat_id,t.booking_id FROM tickets t WHERE t.showtime_id=?`,showtimeId,showtimeId).Scan(ctx,&results)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get booked seats: %w", err)
 	}
