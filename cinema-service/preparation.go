@@ -12,6 +12,9 @@ import (
 
 type preparationStatus struct {
  Prepared bool `json:"prepared"`
+ Promoted bool `json:"promoted"`
+ PromotedAt *time.Time `json:"promoted_at"`
+ CanPromote bool `json:"can_promote"`
  PreparedAt *time.Time `json:"prepared_at"`
  PreparedBy string `json:"prepared_by"`
  CanPrepare bool `json:"can_prepare"`
@@ -45,6 +48,9 @@ func readPreparation(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
   (SELECT count(*) FROM cinema_setup_inventory WHERE branch_id=? AND enabled AND stock>0) AS enabled_products`,
   b.ID,b.ID,b.ID,b.ID,b.ID,b.ID,b.ID,b.ID).Scan(ctx,&d)
  if err!=nil{return d,err}
+ var promoted struct{Promoted bool; PromotedAt *time.Time}
+ if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL) AS promoted,(SELECT completed_at FROM cinema_branch_promotions WHERE branch_id=?) AS promoted_at",b.ID,b.ID).Scan(ctx,&promoted);err!=nil{return d,err}
+ d.Promoted,d.PromotedAt=promoted.Promoted,promoted.PromotedAt
  if d.Rooms==0{d.Blockers=append(d.Blockers,"Chưa khởi tạo phòng chiếu.")}
  if d.FutureShowtimes==0{d.Blockers=append(d.Blockers,"Chưa có suất chiếu tương lai.")}
  checks:=[]struct{sql,message string}{
@@ -56,10 +62,12 @@ func readPreparation(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
   {"SELECT EXISTS(SELECT 1 FROM cinema_setup_seats d JOIN seats l ON l.id=d.id WHERE d.branch_id=?)","ID ghế xung đột dữ liệu vận hành."},
   {"SELECT EXISTS(SELECT 1 FROM cinema_setup_showtimes d JOIN showtimes l ON l.id=d.id WHERE d.branch_id=?)","ID suất chiếu xung đột dữ liệu vận hành."},
  }
+ if d.Promoted{checks=checks[:len(checks)-3]}
  for _,c:=range checks{var bad bool;if err:=tx.NewRaw(c.sql,b.ID).Scan(ctx,&bad);err!=nil{return d,err};if bad{d.Blockers=append(d.Blockers,c.message)}}
  if d.Staff==0{d.Warnings=append(d.Warnings,"Chưa phân công nhân viên đang hoạt động.")}
  if d.EnabledProducts==0{d.Warnings=append(d.Warnings,"Chưa có sản phẩm bỏng nước sẵn hàng.")}
- d.CanPrepare=d.CanManage&&!d.Prepared&&len(d.Blockers)==0
+ d.CanPrepare=d.CanManage&&!d.Prepared&&!d.Promoted&&len(d.Blockers)==0
+ d.CanPromote=d.CanManage&&d.Prepared&&!d.Promoted&&len(d.Blockers)==0
  return d,nil
 }
 func preparationDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){
@@ -76,7 +84,19 @@ func prepareWorkspace(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAc
 }
 func reopenWorkspace(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){
  if a.Role!="admin"{return nil,fail(403,"Chỉ quản trị viên được mở lại cấu hình")}
+ d,err:=readPreparation(ctx,tx,b,a);if err!=nil{return nil,err}
+ if d.Promoted{return nil,fail(409,"Đã chuyển dữ liệu vận hành; không thể mở lại cấu hình ở giai đoạn này")}
  if _,err:=tx.ExecContext(ctx,"DELETE FROM cinema_branch_preparations WHERE branch_id=?",b.ID);err!=nil{return nil,err}
+ return readPreparation(ctx,tx,b,a)
+}
+
+func promoteWorkspace(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){
+ if a.Role!="admin"{return nil,fail(403,"Chỉ quản trị viên được chuyển dữ liệu vận hành")}
+ d,err:=readPreparation(ctx,tx,b,a);if err!=nil{return nil,err}
+ if d.Promoted{return d,nil}
+ if !d.Prepared{return nil,fail(409,"Cần xác nhận chuẩn bị trước khi chuyển dữ liệu")}
+ if len(d.Blockers)>0{return nil,fail(409,d.Blockers[0])}
+ if _,err:=tx.ExecContext(ctx,"SELECT cinema_promote_prepared_branch(?,?)",b.ID,a.UserID);err!=nil{return nil,err}
  return readPreparation(ctx,tx,b,a)
 }
 
