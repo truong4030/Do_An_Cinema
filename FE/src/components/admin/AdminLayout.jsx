@@ -32,7 +32,7 @@ export default function AdminLayout({ children }) {
     JSON.parse(localStorage.getItem('adminUser') || '{}')
   )
   const userPermissions = adminUser?.permissions || []
-  const canWorkspace=adminUser.role==='admin'||userPermissions.includes('seat_manage')||userPermissions.includes('showtime_manage')
+  const canWorkspace=adminUser.role==='admin'||userPermissions.includes('seat_manage')||userPermissions.includes('showtime_manage')||userPermissions.includes('concession_manage')
   const [workspaceBranches,setWorkspaceBranches]=useState([])
   const workspaceID=location.pathname.match(/^\/admin\/branch-workspace\/([^/]+)$/)?.[1]||''
   useEffect(()=>{
