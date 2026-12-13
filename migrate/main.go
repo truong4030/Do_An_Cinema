@@ -30,19 +30,19 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "up":
-			log.Println(MigrateAll(ctx, db))
+			if err := MigrateAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		case "upseed":
 			if err := MigrateAll(ctx, db); err != nil {
 				log.Fatal(err)
 			}
-			log.Println(SeedAll(ctx, db))
+			if err := SeedAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		case "down":
 			log.Println(DropAllTables(ctx, db))
 			return
 		case "seed":
-			log.Println(SeedAll(ctx, db))
+			if err := SeedAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		case "reset":
 			log.Println("Flushing Redis...")
@@ -58,7 +58,7 @@ func main() {
 				log.Fatal(err)
 			}
 			log.Println("Seeding all data...")
-			log.Println(SeedAll(ctx, db))
+			if err := SeedAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		default:
 			log.Fatalf("Unknown command: %s", os.Args[1])
@@ -101,6 +101,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		datastore.CreateConcessionTables,
 		datastore.CreateCinemaBranchTables,
 		datastore.CreateCinemaWorkspaceTables,
+		datastore.CreateCinemaSalesFoundation,
 	}
 
 	for _, migrateFunc := range migrationFuncs {
@@ -121,6 +122,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 
 func DropAllTables(ctx context.Context, db *bun.DB) error {
 	dropFuncs := []func(context.Context, *bun.DB) error{
+		datastore.DropCinemaSalesFoundation,
 		datastore.DropCinemaWorkspaceTables,
 		datastore.DropCinemaBranchTables,
 		datastore.DropConcessionTables,
