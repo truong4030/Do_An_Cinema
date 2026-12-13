@@ -23,6 +23,7 @@ export default function ShowtimePage() {
   const [branchError, setBranchError] = useState('')
   const [retry, setRetry] = useState(0)
   const requestedBranch = searchParams.get('branch_id')
+  const requestedMovie = searchParams.get('movie_id')
   const selectedBranch = requestedBranch || branches[0]?.id || ''
   const branchValid = branches.some(b => b.id === selectedBranch)
   const [showtimes, setShowtimes] = useState([])
@@ -32,7 +33,7 @@ export default function ShowtimePage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [selectedDate, setSelectedDate] = useState(vnDate())
-  const [selectedMovie, setSelectedMovie] = useState('')
+  const [selectedMovie, setSelectedMovie] = useState(requestedMovie || '')
   const [selectedFormat, setSelectedFormat] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const [showFilters, setShowFilters] = useState(false)
@@ -158,11 +159,16 @@ export default function ShowtimePage() {
 
   useEffect(() => {
     fetchMovies()
-    // Check if movie_id is in URL query parameters
-    const movieId = searchParams.get('movie_id')
-    setSelectedMovie(movieId || '')
+  }, [])
+
+  useEffect(() => {
+    setSelectedMovie(requestedMovie || '')
     setCurrentPage(1)
-  }, [searchParams])
+  }, [requestedMovie])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [selectedBranch])
 
   const handleBranchChange = id => {
     setShowtimes([])
