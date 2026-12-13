@@ -66,6 +66,7 @@ func TestWorkspaceAPIWithDB(t *testing.T){
  a,b,movie,product:=uuid.NewString(),uuid.NewString(),uuid.NewString(),uuid.NewString()
  defer func(){
   for _,q:=range []string{
+   "DELETE FROM cinema_branch_preparations WHERE branch_id IN (?,?)",
    "DELETE FROM cinema_setup_inventory_log WHERE branch_id IN (?,?)",
    "DELETE FROM cinema_setup_inventory WHERE branch_id IN (?,?)",
    "DELETE FROM cinema_setup_showtimes WHERE branch_id IN (?,?)",
@@ -140,6 +141,18 @@ func TestWorkspaceAPIWithDB(t *testing.T){
  exec("DELETE FROM staff_branch_assignments WHERE user_id=? AND branch_id=?",manager,a)
  request("GET",base+"/"+a,manager,nil,403)
  request("POST",base+"/"+a+"/rooms",manager,p,403)
+ // Admin can seal a valid workspace; a branch without showtimes is blocked.
+ request("POST",base+"/"+b+"/preparation",admin,nil,409)
+ var prep preparationStatus
+ if err:=json.Unmarshal(request("GET",base+"/"+a+"/preparation",admin,nil,200),&prep);err!=nil{t.Fatal(err)}
+ if !prep.CanPrepare||prep.Rooms!=1||prep.Seats!=80||prep.FutureShowtimes!=2{t.Fatalf("preparation: %+v",prep)}
+ request("POST",base+"/"+a+"/preparation",admin,nil,200)
+ request("POST",base+"/"+a+"/preparation",admin,nil,200)
+ request("DELETE",base+"/"+a+"/showtimes/"+st.ID,admin,nil,409)
+ request("GET","/api/v1/cinemas/showtimes?branch_id="+a,"",nil,404)
+ var preparedCount int
+ if err:=db.NewRaw("SELECT count(*) FROM cinema_branch_showtimes WHERE branch_id=? AND source='PREPARED'",a).Scan(ctx,&preparedCount);err!=nil||preparedCount!=2{t.Fatalf("prepared showtimes=%d err=%v",preparedCount,err)}
+ request("DELETE",base+"/"+a+"/preparation",admin,nil,200)
  request("DELETE",base+"/"+a+"/showtimes/"+st.ID,admin,nil,200)
  // Inventory uses distinct branch balances and never writes live HQ001 stock.
  inv:=inventoryEntry{Price:27000,Stock:45,Enabled:true,Revision:0,Reason:"initial setup"}
