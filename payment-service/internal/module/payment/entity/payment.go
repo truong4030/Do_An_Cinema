@@ -25,6 +25,9 @@ const (
 type Payment struct {
 	bun.BaseModel `bun:"table:payments"`
 
+	BranchID string `bun:"-" json:"branch_id,omitempty"`
+	BranchName string `bun:"-" json:"branch_name,omitempty"`
+	BranchCode string `bun:"-" json:"branch_code,omitempty"`
 	Id            string        `bun:"id,pk" json:"id"`
 	BookingId     string        `bun:"booking_id,notnull" json:"booking_id"`
 	Amount        float64       `bun:"amount,notnull,type:decimal(10,2)" json:"amount"`
