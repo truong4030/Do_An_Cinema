@@ -84,6 +84,21 @@ func CreateCinemaLivePromotion(ctx context.Context,db *bun.DB)error{
     END IF;
     RETURN NEW;
    END; $assets$`,
+   `CREATE OR REPLACE FUNCTION cinema_guard_room_mapping() RETURNS trigger LANGUAGE plpgsql AS $mapping$
+   BEGIN
+    IF TG_OP='UPDATE' AND (NEW.room_id IS DISTINCT FROM OLD.room_id OR NEW.branch_id IS DISTINCT FROM OLD.branch_id) THEN
+     RAISE EXCEPTION 'Room mapping is immutable' USING ERRCODE='23514';
+    END IF;
+    IF TG_OP='DELETE' THEN
+     IF EXISTS(SELECT 1 FROM rooms WHERE id=OLD.room_id) THEN
+      RAISE EXCEPTION 'Cannot remove mapping of an existing room' USING ERRCODE='23514';
+     END IF;
+     RETURN OLD;
+    END IF;
+    RETURN NEW;
+   END; $mapping$`,
+   `DROP TRIGGER IF EXISTS cinema_guard_room_mapping_trigger ON cinema_room_branches`,
+   `CREATE TRIGGER cinema_guard_room_mapping_trigger BEFORE UPDATE OR DELETE ON cinema_room_branches FOR EACH ROW EXECUTE FUNCTION cinema_guard_room_mapping()`,
    `CREATE OR REPLACE FUNCTION cinema_guard_promotion_seal() RETURNS trigger LANGUAGE plpgsql AS $seal$
    BEGIN
     IF EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=OLD.branch_id) THEN
@@ -139,7 +154,8 @@ func DropCinemaLivePromotion(ctx context.Context,db *bun.DB)error{
   }
   for _,q:=range []string{
    "DROP TRIGGER IF EXISTS cinema_guard_promotion_seal_trigger ON cinema_branch_preparations",
-   "DROP FUNCTION IF EXISTS cinema_promote_prepared_branch(text,text), cinema_guard_promotion_seal(), cinema_guard_unopened_assets()",
+   "DROP TRIGGER IF EXISTS cinema_guard_room_mapping_trigger ON cinema_room_branches",
+   "DROP FUNCTION IF EXISTS cinema_promote_prepared_branch(text,text), cinema_guard_promotion_seal(), cinema_guard_unopened_assets(), cinema_guard_room_mapping()",
    "DROP TABLE IF EXISTS cinema_branch_promotions",
    "ALTER TABLE cinema_room_branches DROP CONSTRAINT IF EXISTS cinema_room_mapping_match_fk",
    "ALTER TABLE rooms DROP CONSTRAINT IF EXISTS cinema_rooms_branch_fk",
