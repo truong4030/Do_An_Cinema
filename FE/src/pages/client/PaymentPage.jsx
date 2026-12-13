@@ -31,6 +31,7 @@ const PaymentPage = () => {
       }
 
       if (bookingResponse.data.checkout_status === "PENDING") {navigate(`/booking/${bookingId}/checkout`, {replace:true}); return}
+      if (bookingResponse.data.status === "CONFIRMED") {navigate(`/booking-success?bookingId=${bookingId}`,{replace:true});return}
       if (bookingResponse.data.status !== "PENDING") {setError("Đơn hàng không còn chờ thanh toán");return}
       setBooking(bookingResponse.data)
 
@@ -112,6 +113,7 @@ const PaymentPage = () => {
           <div className="mt-8 bg-gray-900 rounded-xl shadow-lg p-6 border border-gray-800">
             <h3 className="text-lg font-semibold text-white mb-4">Thông tin đặt vé</h3>
             <div className="grid grid-cols-2 gap-4 text-sm">
+              <div className="col-span-2"><p className="text-gray-400">Chi nhánh</p><p className="text-white font-semibold">{booking.branch_code} – {booking.branch_name}</p>{booking.branch_address&&<p className="text-gray-400">{booking.branch_address}</p>}</div>
               <div>
                 <p className="text-gray-400">Mã booking</p>
                 <p className="text-white font-semibold">{booking.id}</p>
