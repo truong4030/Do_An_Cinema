@@ -1,4 +1,4 @@
-import { money, voucherLabel } from '../../services/voucherService'
+import { money, voucherLabel, voucherScopeLabel } from '../../services/voucherService'
 
 const statusLabels = {
   AVAILABLE: 'Có thể sử dụng', USED: 'Đã sử dụng', RESERVED: 'Đang giữ',
@@ -16,6 +16,7 @@ export default function VoucherCard({ voucher: v, action }) {
         <h3 className="mt-3 font-semibold text-lg text-white">{v.name}</h3>
         <p className="mt-1 text-sm text-gray-300">{v.description}</p>
         <ul className="text-sm text-gray-400 mt-3 space-y-1">
+          <li>Phạm vi: {voucherScopeLabel(v)}</li>
           <li>Đơn tối thiểu: {money(v.min_order_amount)}</li>
           <li>Tối thiểu {v.min_ticket_quantity} vé{v.max_discount > 0 && ' · Giảm tối đa '+money(v.max_discount)}</li>
           {v.target_type === 'NEW_CUSTOMER' && <li>Dành cho đơn đặt vé đầu tiên</li>}
