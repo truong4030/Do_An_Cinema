@@ -9,6 +9,10 @@ import (
 // booking, voucher, inventory, payment and staff scopes have been migrated.
 func CreateCinemaBranchTables(ctx context.Context,db *bun.DB)error{
  return db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+  // Bootstrap assignments only when the assignment table is first created.
+  // Existing installations keep their explicit assignments and revocations.
+  var existed bool
+  if err:=tx.NewRaw("SELECT to_regclass('public.staff_branch_assignments') IS NOT NULL").Scan(ctx,&existed);err!=nil{return err}
   for _,q:=range []string{
    `CREATE TABLE IF NOT EXISTS cinema_branches (
      id text PRIMARY KEY, code text NOT NULL UNIQUE CHECK(code ~ '^[A-Z0-9_-]{3,20}$'),
@@ -49,12 +53,17 @@ func CreateCinemaBranchTables(ctx context.Context,db *bun.DB)error{
     PRIMARY KEY(branch_id,room_number),
     CHECK(branch_id<>'00000000-0000-4000-8000-000000000001'))`,
   }{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
+  if !existed{
+   if _,err:=tx.ExecContext(ctx,`INSERT INTO staff_branch_assignments(user_id,branch_id)
+   SELECT u.id,'00000000-0000-4000-8000-000000000001' FROM users u JOIN roles r ON r.id=u.role_id
+   WHERE r.name IN ('manager_staff','ticket_staff') ON CONFLICT DO NOTHING`);err!=nil{return err}
+  }
   return nil
  })
 }
 
-// Legacy assignment is informational at this stage. No existing role or
-// permission is changed. New staff are included when migration is rerun.
+// Only used after a fresh database seed. New staff on existing installations
+// must be assigned explicitly by an administrator.
 func SeedLegacyBranchAssignments(ctx context.Context,db *bun.DB)error{
  _,err:=db.ExecContext(ctx,`INSERT INTO staff_branch_assignments(user_id,branch_id)
  SELECT u.id,'00000000-0000-4000-8000-000000000001' FROM users u JOIN roles r ON r.id=u.role_id
