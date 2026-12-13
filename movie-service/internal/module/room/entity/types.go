@@ -4,13 +4,15 @@ import "movie-service/internal/pkg/paging"
 
 type CreateRoomRequest struct {
 	RoomNumber int      `json:"room_number" binding:"required,min=1"`
-	Capacity   int      `json:"capacity" binding:"required,min=1"`
+	Capacity   int      `json:"capacity" binding:"required,min=1,max=500"`
 	RoomType   RoomType `json:"room_type" binding:"required"`
 }
 
 type UpdateRoomRequest struct {
+	InitializeSeats bool `json:"initialize_seats,omitempty"`
+	SyncCapacity bool `json:"sync_capacity,omitempty"`
 	RoomNumber *int        `json:"room_number,omitempty" binding:"omitempty,min=1"`
-	Capacity   *int        `json:"capacity,omitempty" binding:"omitempty,min=1"`
+	Capacity   *int        `json:"capacity,omitempty" binding:"omitempty,min=1,max=500"`
 	RoomType   *RoomType   `json:"room_type,omitempty"`
 	Status     *RoomStatus `json:"status,omitempty"`
 }
@@ -27,6 +29,7 @@ type RoomResponse struct {
 	Id         string     `json:"id"`
 	RoomNumber int        `json:"room_number"`
 	Capacity   int        `json:"capacity"`
+	ActualSeats int `json:"actual_seats"`
 	RoomType   RoomType   `json:"room_type"`
 	Status     RoomStatus `json:"status"`
 	CreatedAt  string     `json:"created_at"`
@@ -47,6 +50,7 @@ func ToRoomResponse(room *Room) *RoomResponse {
 		Id:         room.Id,
 		RoomNumber: room.RoomNumber,
 		Capacity:   room.Capacity,
+		ActualSeats: room.ActualSeats,
 		RoomType:   room.RoomType,
 		Status:     room.Status,
 		CreatedAt:  room.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
