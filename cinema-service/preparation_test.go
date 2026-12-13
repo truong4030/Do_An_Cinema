@@ -16,10 +16,12 @@ func TestParseSchedulePage(t *testing.T){
 func TestPreparationRoutesRequireAuth(t *testing.T){
  s:=&server{secret:[]byte("test-secret")}
  path:="/api/v1/admin/cinemas/workspaces/00000000-0000-4000-8000-000000000002/preparation"
- for _,method:=range []string{"GET","POST","DELETE"}{
+ for _,method:=range []string{"GET","POST"}{
   w:=httptest.NewRecorder();s.routes().ServeHTTP(w,httptest.NewRequest(method,path,nil))
   if w.Code!=401{t.Fatalf("%s got %d",method,w.Code)}
  }
+ w:=httptest.NewRecorder();s.routes().ServeHTTP(w,httptest.NewRequest("POST",path+"/reopen",nil))
+ if w.Code!=401{t.Fatalf("reopen got %d",w.Code)}
 }
 func TestPublicScheduleRejectsMalformedInput(t *testing.T){
  s:=&server{}
