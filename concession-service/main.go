@@ -153,6 +153,7 @@ func loadBooking(ctx context.Context,db bun.IDB,id string,lock bool)(booking,err
 }
 func(s *server)readOrder(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
  b,err:=loadBooking(r.Context(),s.db,r.PathValue("id"),false);if err!=nil{return nil,err};if b.UserID!=a.ID{return nil,fail(403,"Đơn hàng không thuộc tài khoản")}
+ if b.BookingType=="OFFLINE"{if err=requireStaffBranch(r.Context(),s.db,a,b.BranchID);err!=nil{return nil,err}}
  o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if err!=nil{return nil,err}
  var paid bool
  if claimable(o.Status)&&b.Status=="CONFIRMED"{
