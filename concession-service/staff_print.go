@@ -53,7 +53,7 @@ func readPrintBookings(ctx context.Context,db bun.IDB,ids []string)([]printBooki
  LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE print_type IN ('MOVIE','ALL')) AS movie_requests,
  count(*) FILTER (WHERE print_type IN ('CONCESSION','ALL')) AS concession_requests,
  max(created_at) AS last_requested_at FROM concession_print_logs WHERE booking_id=b.id) pl ON true
- WHERE b.id IN (?)`
+ WHERE b.id IN (?) AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id='00000000-0000-4000-8000-000000000001')`
  if err:=db.NewRaw(q,bun.In(ids)).Scan(ctx,&rows);err!=nil{return nil,err}
  // Two bulk queries for concessions; no request/query per ticket.
  orders:=[]order{}
