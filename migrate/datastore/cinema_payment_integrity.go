@@ -61,10 +61,15 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
     IF branch IS NULL OR b.status<>'PENDING' OR b.checkout_status NOT IN ('CONFIRMED','LEGACY')
        OR b.created_at+interval '5 minutes'<=now() OR b.total_amount<=0
     THEN RAISE EXCEPTION 'Booking not payable: branch, state or expiry' USING ERRCODE='23514'; END IF;
+    PERFORM s.id FROM seats s JOIN booking_seats bs ON bs.seat_id=s.id WHERE bs.booking_id=bid ORDER BY s.id FOR UPDATE OF s;
     SELECT count(*),coalesce(sum(price),0) INTO seat_count,seat_total FROM booking_seats WHERE booking_id=bid;
     IF seat_count<1 OR seat_total<>coalesce(b.original_amount,b.total_amount)
        OR b.discount_amount<0 OR b.concession_amount<0 OR b.total_amount<>seat_total-b.discount_amount+b.concession_amount
     THEN RAISE EXCEPTION 'Checkout amount or seat snapshot mismatch' USING ERRCODE='23514'; END IF;
+    IF EXISTS(SELECT 1 FROM booking_seats mine JOIN booking_seats other ON other.seat_id=mine.seat_id AND other.booking_id<>bid
+      JOIN bookings ob ON ob.id=other.booking_id WHERE mine.booking_id=bid AND ob.showtime_id=b.showtime_id AND ob.status IN ('PENDING','CONFIRMED'))
+      OR EXISTS(SELECT 1 FROM booking_seats mine JOIN tickets t ON t.seat_id=mine.seat_id AND t.showtime_id=b.showtime_id AND t.booking_id<>bid WHERE mine.booking_id=bid)
+    THEN RAISE EXCEPTION 'Another booking claims this showtime seat' USING ERRCODE='23514'; END IF;
     IF EXISTS(SELECT 1 FROM booking_seats bs JOIN seats s ON s.id=bs.seat_id JOIN showtimes st ON st.id=b.showtime_id WHERE bs.booking_id=bid AND (s.room_id<>st.room_id OR s.status<>'AVAILABLE')) THEN
      RAISE EXCEPTION 'Booked seat no longer available in its room' USING ERRCODE='23514';
     END IF;
@@ -131,7 +136,7 @@ func CreateCinemaPaymentIntegrity(ctx context.Context,db *bun.DB)error{
    `CREATE OR REPLACE FUNCTION cinema_guard_booking_payment_state() RETURNS trigger LANGUAGE plpgsql AS $state$
    BEGIN
     IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
-    IF OLD.status IN ('CONFIRMED','CANCELLED') THEN
+    IF OLD.status<>'PENDING' OR NEW.status NOT IN ('CONFIRMED','CANCELLED') THEN
      RAISE EXCEPTION 'Booking terminal status cannot be changed' USING ERRCODE='23514';
     END IF;
     IF NEW.status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=OLD.id AND p.status='COMPLETED' AND p.amount=OLD.total_amount) THEN
