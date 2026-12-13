@@ -204,6 +204,7 @@ services:
       # Set the SePay API Key here; SePay sends it as "Authorization: Apikey <key>".
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
       - SEPAY_WEBHOOK_TOKEN=${SEPAY_WEBHOOK_TOKEN:-}
+      - SEPAY_RECEIVER_ACCOUNT=${SEPAY_RECEIVER_ACCOUNT:-}
       - DB_CONNECTION=postgres
       - DB_HOST=postgres
       - DB_PORT=5432
