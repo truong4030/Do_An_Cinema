@@ -50,6 +50,10 @@ const BookingSuccessPage = () => {
     )
   }
 
+  if (booking?.status !== 'CONFIRMED') {
+    return <div className="min-h-screen bg-black text-white"><Header/><div className="max-w-xl mx-auto p-8 text-center"><h1 className="text-2xl font-bold">{booking?.status==='CANCELLED'?'Đơn đã bị hủy':booking?'Đang chờ xác nhận thanh toán':'Không tìm thấy đơn'}</h1><p className="text-gray-400 my-4">Chỉ hiển thị thành công sau khi hệ thống xác nhận đơn đã thanh toán.</p>{booking?.status==='PENDING'&&<button className="bg-red-600 px-5 py-2 rounded mr-3" onClick={fetchBooking}>Kiểm tra lại</button>}<button className="bg-gray-700 px-5 py-2 rounded" onClick={()=>navigate('/booking-history')}>Lịch sử đặt vé</button></div></div>
+  }
+
   return (
     <div className="min-h-screen bg-black">
       <Header />
@@ -76,6 +80,7 @@ const BookingSuccessPage = () => {
           {booking ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-gray-800 p-4 rounded-lg md:col-span-2"><p className="text-gray-400 text-sm">Rạp chiếu</p><p className="font-semibold text-white">{booking.branch_code} – {booking.branch_name}</p>{booking.branch_address&&<p className="text-gray-300">{booking.branch_address}</p>}</div>
                 <div className="bg-gray-800 p-4 rounded-lg">
                   <p className="text-sm text-gray-400 mb-1">Mã booking</p>
                   <p className="text-white font-semibold break-all">{booking.id}</p>
@@ -115,9 +120,9 @@ const BookingSuccessPage = () => {
           <div className="flex items-start gap-4">
             <FaEnvelope className="text-blue-400 text-2xl mt-1" />
             <div>
-              <h3 className="text-white font-semibold mb-2">Email xác nhận đã được gửi</h3>
+              <h3 className="text-white font-semibold mb-2">Thông tin email xác nhận</h3>
               <p className="text-gray-300 text-sm">
-                Chúng tôi đã gửi email xác nhận kèm theo mã vạch (barcode) đến địa chỉ email của bạn.
+                Email xác nhận kèm mã vạch sẽ được gửi qua hệ thống thông báo.
                 Vui lòng kiểm tra hộp thư đến hoặc thư spam.
               </p>
               <p className="text-gray-400 text-xs mt-2">
