@@ -37,7 +37,7 @@ export default function TicketModal({ ticket, tickets, summary, isOpen, onClose,
    {loading&&<p>Đang kiểm tra thông tin đơn và thanh toán…</p>}
    {error&&<p role="alert" className="bg-red-50 text-red-700 p-3 rounded">{error}</p>}
    <section className="border rounded-lg p-4"><h4 className="font-bold mb-2">Vé xem phim ({list.length})</h4>
-   {list.map(t=><div key={t.id} className="border-t py-3 flex justify-between gap-3 items-center"><div className="min-w-0"><b>Ghế {t.seat_row}{t.seat_number} · {t.seat_type}</b><p className="text-xs break-all">{t.id}</p><p className="text-sm">{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}</p></div><button disabled={!paid||busy||loading} className={button} onClick={()=>doPrint('MOVIE',[t])}>In vé này</button></div>)}
+   {list.map(t=><div key={t.id} className="border-t py-3 flex justify-between gap-3 items-center"><div className="min-w-0"><b>Ghế {t.seat_row}{t.seat_number} · {t.seat_type}</b><p className="text-xs break-all">{t.id}</p><p className="text-sm">{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}{details?.seat_prices?.[t.seat_id]!=null?' · '+money(details.seat_prices[t.seat_id]):''}</p></div><button disabled={!paid||busy||loading} className={button} onClick={()=>doPrint('MOVIE',[t])}>In vé này</button></div>)}
    </section>
    <section className="border rounded-lg p-4 bg-amber-50"><h4 className="font-bold mb-2">Phiếu nhận bỏng nước</h4>
    {!details?<p>Chưa xác minh được đơn bỏng nước.</p>:!food?.total?<p>Không mua bỏng nước.</p>:<>
@@ -51,7 +51,7 @@ export default function TicketModal({ ticket, tickets, summary, isOpen, onClose,
    <label className="block">Khổ giấy <select className="border rounded p-2 ml-2" value={paper} onChange={e=>setPaper(e.target.value)}><option value="80mm">In nhiệt 80 mm – liên tiếp, đường cắt</option><option value="A4">A4 – mỗi phiếu một trang</option></select></label>
    <p className="text-xs text-gray-600">In toàn bộ tạo một vé cho mỗi ghế và tối đa một phiếu bỏng nước cho đơn. Mã nhận không thay đổi khi in lại. In không đánh dấu đã giao.</p>
    <div className="flex flex-wrap gap-2">
-   <button className={button} disabled={!paid||busy||loading||!eligible} onClick={()=>doPrint('ALL')}><FaTicketAlt className="inline mr-1"/>In toàn bộ</button>
+   <button className={button} disabled={!paid||busy||loading||(!eligible&&!!food?.total)} onClick={()=>doPrint(eligible?'ALL':'MOVIE')}><FaTicketAlt className="inline mr-1"/>In toàn bộ</button>
    <button className={button} disabled={!paid||busy||loading} onClick={()=>doPrint('MOVIE')}>In vé phim</button>
    <button className={button} disabled={!eligible||busy||loading} onClick={()=>doPrint('CONCESSION')}>In phiếu bỏng nước</button>
    <button className="border rounded px-3 py-2" disabled={busy} onClick={onClose}>Đóng</button>
