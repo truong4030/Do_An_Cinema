@@ -175,7 +175,7 @@ func(b *paymentBiz)ProcessSePayWebhook(ctx context.Context,w *entity.SePayWebhoo
   if lookup==nil{
    var exists bool
    if e:=b.db.NewRaw("SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id=?)",id).Scan(ctx,&exists);e!=nil{return e}
-   if exists{return err}
+   if exists{if err!=nil{return err};return fmt.Errorf("payment lookup failed")}
   }
   return b.recordReview(ctx,reference,id,w.TransferAmount,"PAYMENT_NOT_FOUND")
  }
