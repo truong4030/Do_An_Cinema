@@ -136,7 +136,7 @@ func getOrder(ctx context.Context,db bun.IDB,id string)(order,error){
 type booking struct{ UserID,Status,BookingType,CheckoutStatus string; CreatedAt time.Time; TicketAmount int64; ConcessionAmount int64 }
 func loadBooking(ctx context.Context,db bun.IDB,id string,lock bool)(booking,error){
  var b booking
- q:="SELECT user_id,status,booking_type,checkout_status,created_at,round(coalesce(original_amount,total_amount))::bigint AS ticket_amount,round(concession_amount)::bigint AS concession_amount FROM bookings WHERE id=?"
+ q:="SELECT user_id,status,booking_type,checkout_status,created_at,round(coalesce(original_amount,total_amount))::bigint AS ticket_amount,round(concession_amount)::bigint AS concession_amount FROM bookings WHERE id=? AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=bookings.id AND cb.branch_id='00000000-0000-4000-8000-000000000001')"
  if lock{q+=" FOR UPDATE"}
  err:=db.NewRaw(q,id).Scan(ctx,&b);return b,err
 }
@@ -194,7 +194,7 @@ func(s *server)reconcile(ctx context.Context)error{
  return s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
  // All reservation mutations lock booking first, then order, then products.
  var ids []string
- if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE (o.status='RESERVED' AND b.status<>'CANCELLED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) OR (o.status IN ('RESERVED','PAID') AND b.status='CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) OR (o.status='PAID' AND b.status<>'CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
+ if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id='00000000-0000-4000-8000-000000000001') AND ((o.status='RESERVED' AND b.status<>'CANCELLED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) OR (o.status IN ('RESERVED','PAID') AND b.status='CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED')) OR (o.status='PAID' AND b.status<>'CANCELLED' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount))) ORDER BY b.id FOR UPDATE OF b SKIP LOCKED LIMIT 100").Scan(ctx,&ids);err!=nil{return err}
  for _,id:=range ids{
  var completed bool;if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount>=b.total_amount)",id).Scan(ctx,&completed);err!=nil{return err}
  var bookingStatus string;if err:=tx.NewRaw("SELECT status FROM bookings WHERE id=?",id).Scan(ctx,&bookingStatus);err!=nil{return err}
@@ -219,7 +219,7 @@ func(s *server)reconcile(ctx context.Context)error{
  })
 }
 func(s *server)orders(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
- rows:=[]order{};err:=s.db.NewRaw("SELECT booking_id,pickup_code,status,total FROM concession_orders WHERE total>0 ORDER BY created_at DESC LIMIT 200").Scan(r.Context(),&rows)
+ rows:=[]order{};err:=s.db.NewRaw("SELECT booking_id,pickup_code,status,total FROM concession_orders WHERE total>0 AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=concession_orders.booking_id AND cb.branch_id='00000000-0000-4000-8000-000000000001') ORDER BY created_at DESC LIMIT 200").Scan(r.Context(),&rows)
  if err!=nil{return nil,err};for i:=range rows{v,err:=getOrder(r.Context(),s.db,rows[i].BookingID);if err!=nil{return nil,err};rows[i]=v};return rows,nil
 }
 func(s *server)fulfill(w http.ResponseWriter,r *http.Request,_ actor)(any,error){
@@ -230,7 +230,7 @@ func(s *server)fulfill(w http.ResponseWriter,r *http.Request,_ actor)(any,error)
  if prev==""||!validID(req.Code){return nil,fail(400,"Trạng thái hoặc mã không hợp lệ")}
  err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
   var id string
-  if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.pickup_code=? FOR UPDATE OF b",req.Code).Scan(ctx,&id);err!=nil{return err}
+  if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id WHERE o.pickup_code=? AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id='00000000-0000-4000-8000-000000000001') FOR UPDATE OF b",req.Code).Scan(ctx,&id);err!=nil{return err}
   res,err:=tx.ExecContext(ctx,"UPDATE concession_orders o SET status=?,updated_at=now() WHERE o.booking_id=? AND o.status=? AND o.total>0 AND EXISTS(SELECT 1 FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.id=o.booking_id AND b.status='CONFIRMED' AND p.status='COMPLETED' AND p.amount>=b.total_amount)",req.Status,id,prev)
   if err!=nil{return err};n,err:=res.RowsAffected();if err!=nil{return err}
   if n!=1{return fail(409,"Đơn chưa thanh toán, không đúng trạng thái hoặc đã được giao")}
@@ -240,7 +240,7 @@ func(s *server)fulfill(w http.ResponseWriter,r *http.Request,_ actor)(any,error)
 }
 func(s *server)report(_ http.ResponseWriter,r *http.Request,_ actor)(any,error){
  type summary struct{Orders int64 `json:"orders"`;Revenue int64 `json:"revenue"`}
- var v summary;err:=s.db.NewRaw("SELECT count(*) AS orders,coalesce(sum(o.total),0)::bigint AS revenue FROM concession_orders o WHERE o.total>0 AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=o.booking_id AND p.status='COMPLETED')").Scan(r.Context(),&v);return v,err
+ var v summary;err:=s.db.NewRaw("SELECT count(*) AS orders,coalesce(sum(o.total),0)::bigint AS revenue FROM concession_orders o WHERE o.total>0 AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=o.booking_id AND cb.branch_id='00000000-0000-4000-8000-000000000001') AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=o.booking_id AND p.status='COMPLETED')").Scan(r.Context(),&v);return v,err
 }
 func main(){
  dsn,secret:=os.Getenv("DB_DSN"),os.Getenv("JWT_SECRET");if dsn==""||secret==""{log.Fatal("DB_DSN and JWT_SECRET required")}
