@@ -65,6 +65,22 @@ BEGIN
  THEN RAISE EXCEPTION 'Physical IDs, state or unified views mismatch'; END IF;
  RAISE NOTICE 'PASS: physical promotion, original IDs, branch-local number and idempotency';
  BEGIN
+  DELETE FROM cinema_branch_promotions WHERE branch_id=bid;
+  RAISE EXCEPTION 'Promotion manifest deleted';
+ EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS: promotion manifest immutable';
+ END;
+ -- Confirm that normal HQ001 asset creation and room cascade still work.
+ INSERT INTO rooms(id,room_number,room_type,capacity,status)
+ VALUES(bid||'-legacy-room',(SELECT max(room_number)+1 FROM rooms WHERE branch_id=legacy),'STANDARD',1,'ACTIVE');
+ INSERT INTO seats(id,room_id,row_number,seat_number,seat_type,status)
+ VALUES(bid||'-legacy-seat',bid||'-legacy-room','A','1','REGULAR','AVAILABLE');
+ IF NOT EXISTS(SELECT 1 FROM cinema_room_branches WHERE room_id=bid||'-legacy-room' AND branch_id=legacy)
+ THEN RAISE EXCEPTION 'Legacy mapping default lost'; END IF;
+ DELETE FROM rooms WHERE id=bid||'-legacy-room';
+ IF EXISTS(SELECT 1 FROM seats WHERE id=bid||'-legacy-seat') OR EXISTS(SELECT 1 FROM cinema_room_branches WHERE room_id=bid||'-legacy-room')
+ THEN RAISE EXCEPTION 'Legacy cascade broken'; END IF;
+ RAISE NOTICE 'PASS: legacy room creation and cascade remain valid';
+ BEGIN
   INSERT INTO rooms(id,room_number,room_type,capacity,status) VALUES(bid||'-duplicate',rn,'STANDARD',1,'ACTIVE');
   RAISE EXCEPTION 'Duplicate HQ001 room number allowed';
  EXCEPTION WHEN unique_violation THEN RAISE NOTICE 'PASS: same-branch room number uniqueness';
