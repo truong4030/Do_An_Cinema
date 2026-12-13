@@ -39,16 +39,19 @@ func GetTicketsByBookingId(ctx context.Context, db bun.IDB, bookingId string) ([
 }
 
 func UpdateTicketStatus(ctx context.Context, db bun.IDB, ticketId string, status models.TicketStatus) error {
-	_, err := db.NewUpdate().
-		Model((*models.Ticket)(nil)).
+	q := db.NewUpdate().Model((*models.Ticket)(nil)).
 		Set("status = ?", status).
 		Set("updated_at = CURRENT_TIMESTAMP").
-		Where("id = ?", ticketId).
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to update ticket status: %w", err)
+		Where("id = ?", ticketId)
+	if status == models.TicketStatusUsed {
+		q = q.Where("status = ?", models.TicketStatusUnused).
+			Where("EXISTS (SELECT 1 FROM bookings b WHERE b.id = t.booking_id AND b.status = 'CONFIRMED')")
 	}
-
+	result, err := q.Exec(ctx)
+	if err != nil { return fmt.Errorf("failed to update ticket status: %w", err) }
+	n, err := result.RowsAffected()
+	if err != nil { return err }
+	if n != 1 { return fmt.Errorf("vé đã sử dụng hoặc đơn chưa xác nhận") }
 	return nil
 }
 
