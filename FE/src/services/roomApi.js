@@ -55,6 +55,9 @@ export const roomService = {
     return response.data
   },
 
+  initializeSeats: async id => (await roomApi.put('/rooms/'+encodeURIComponent(id),{initialize_seats:true})).data,
+  syncCapacity: async id => (await roomApi.put('/rooms/'+encodeURIComponent(id),{sync_capacity:true})).data,
+
   deleteRoom: async (id) => {
     const response = await roomApi.delete(`/rooms/${id}`)
     return response.data
@@ -67,7 +70,7 @@ export const roomService = {
 
   // Room types and statuses for form options
   getRoomTypes: () => [
-    { value: 'STANDARD', label: 'Standard' },
+    { value: 'STANDARD', label: 'Tiêu chuẩn (Standard)' },
     { value: 'VIP', label: 'VIP' },
     { value: 'IMAX', label: 'IMAX' },
   ],
