@@ -58,6 +58,10 @@ func GetBookingsByUserIdAndStatus(ctx context.Context, db *bun.DB, userId string
 	return bookings, nil
 }
 
+func GetTotalBookingsByUserId(ctx context.Context,db *bun.DB,userID string)(int,error){
+ return db.NewSelect().Model((*models.Booking)(nil)).Where("user_id=?",userID).Where("status IN ('PENDING','CONFIRMED','CANCELLED')").Count(ctx)
+}
+
 func GetTotalBookingsByUserIdAndStatus(ctx context.Context, db *bun.DB, userId string, status models.BookingStatus) (int, error) {
 	count, err := db.NewSelect().
 		Model((*models.Booking)(nil)).
@@ -160,7 +164,7 @@ func CancelExpiredOnlineBookings(ctx context.Context, db *bun.DB, cutoff time.Ti
 		Model(&bookings).
 		Column("id").
 		Where("status = ?", models.BookingStatusPending).
-		Where("(booking_type = ? OR (booking_type = ? AND EXISTS(SELECT 1 FROM concession_orders co WHERE co.booking_id = b.id)))", models.BookingTypeOnline, models.BookingTypeOffline).
+        Where("booking_type IN ('ONLINE','OFFLINE')").
 		Where("created_at <= ?", cutoff).
 		For("UPDATE SKIP LOCKED").
 		Scan(ctx)
