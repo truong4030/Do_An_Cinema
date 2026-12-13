@@ -732,101 +732,13 @@ func SeedSeats(ctx context.Context, db *bun.DB) error {
 	now := time.Now()
 	var seats []*models.Seat
 
-	seatConfigs := map[string]struct {
-		rows        []string
-		seatsPerRow int
-		regularRows []string
-		vipRows     []string
-		coupleRows  []string
-	}{
-		"STANDARD": {
-			rows:        []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"},
-			seatsPerRow: 8,
-			regularRows: []string{"A", "B", "C", "D", "E"},
-			vipRows:     []string{"F", "G", "H", "I", "J", "K", "L"},
-			coupleRows:  []string{},
-		},
-		"IMAX": {
-			rows:        []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O"},
-			seatsPerRow: 14,
-			regularRows: []string{"A", "B", "C", "D", "E"},
-			vipRows:     []string{"F", "G", "H", "I", "J", "K", "L"},
-			coupleRows:  []string{"M", "N", "O"},
-		},
-		"VIP": {
-			rows:        []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"},
-			seatsPerRow: 8,
-			regularRows: []string{"A", "B", "C"},
-			vipRows:     []string{"D", "E", "F", "G", "H"},
-			coupleRows:  []string{"I", "J"},
-		},
-	}
-
-	for _, room := range rooms {
-		config, exists := seatConfigs[room.RoomType]
-		if !exists {
-			continue
-		}
-
-		for _, row := range config.rows {
-			seatsPerRow := config.seatsPerRow
-			if contains(config.coupleRows, row) {
-				seatsPerRow = 7
-			}
-
-			for seatNum := 1; seatNum <= seatsPerRow; seatNum++ {
-				seatType := "REGULAR"
-
-				for _, regularRow := range config.regularRows {
-					if row == regularRow {
-						seatType = "REGULAR"
-						break
-					}
-				}
-
-				for _, vipRow := range config.vipRows {
-					if row == vipRow {
-						seatType = "VIP"
-						break
-					}
-				}
-
-				for _, coupleRow := range config.coupleRows {
-					if row == coupleRow {
-						seatType = "COUPLE"
-						break
-					}
-				}
-
-				seat := &models.Seat{
-					Id:         uuid.New().String(),
-					RoomId:     room.Id,
-					SeatNumber: fmt.Sprintf("%02d", seatNum),
-					RowNumber:  row,
-					SeatType:   seatType,
-					Status:     "AVAILABLE",
-					CreatedAt:  now,
-				}
-				seats = append(seats, seat)
-
-				if seatType == "COUPLE" {
-					seatNum++
-					if seatNum <= seatsPerRow {
-						coupleSeat := &models.Seat{
-							Id:         uuid.New().String(),
-							RoomId:     room.Id,
-							SeatNumber: fmt.Sprintf("%02d", seatNum),
-							RowNumber:  row,
-							SeatType:   seatType,
-							Status:     "AVAILABLE",
-							CreatedAt:  now,
-						}
-						seats = append(seats, coupleSeat)
-					}
-				}
-			}
-		}
-	}
+ for _,room:=range rooms{
+  positions,err:=buildSeedSeatLayout(room.RoomType,room.Capacity)
+  if err!=nil{return fmt.Errorf("room %d: %w",room.RoomNumber,err)}
+  for _,p:=range positions{
+   seats=append(seats,&models.Seat{Id:uuid.NewString(),RoomId:room.Id,RowNumber:p.Row,SeatNumber:p.Number,SeatType:p.Type,Status:"AVAILABLE",CreatedAt:now})
+  }
+ }
 
 	batchSize := 500
 	for i := 0; i < len(seats); i += batchSize {
