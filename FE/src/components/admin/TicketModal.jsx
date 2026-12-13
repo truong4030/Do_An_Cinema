@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FaTimes, FaTicketAlt } from 'react-icons/fa'
+import TicketQr from '../concession/TicketQr'
 import { concessionService, money, errorText } from '../../services/concessionService'
 import { printTickets, canPrintFood, orderLabels, showtimeText } from '../../utils/printTicket'
 
@@ -37,14 +38,14 @@ export default function TicketModal({ ticket, tickets, summary, isOpen, onClose,
    {loading&&<p>Đang kiểm tra thông tin đơn và thanh toán…</p>}
    {error&&<p role="alert" className="bg-red-50 text-red-700 p-3 rounded">{error}</p>}
    <section className="border rounded-lg p-4"><h4 className="font-bold mb-2">Vé xem phim ({list.length})</h4>
-   {list.map(t=><div key={t.id} className="border-t py-3 flex justify-between gap-3 items-center"><div className="min-w-0"><b>Ghế {t.seat_row}{t.seat_number} · {t.seat_type}</b><p className="text-xs break-all">{t.id}</p><p className="text-sm">{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}{details?.seat_prices?.[t.seat_id]!=null?' · '+money(details.seat_prices[t.seat_id]):''}</p></div><button disabled={!paid||busy||loading} className={button} onClick={()=>doPrint('MOVIE',[t])}>In vé này</button></div>)}
+   {list.map(t=><div key={t.id} className="border-t py-3 flex justify-between gap-3 items-center"><div className="min-w-0"><b>Ghế {t.seat_row}{t.seat_number} · {t.seat_type}</b><p className="text-xs break-all">{t.id}</p><p className="text-sm">{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}{details?.seat_prices?.[t.seat_id]!=null?' · '+money(details.seat_prices[t.seat_id]):''}</p></div><div className="flex flex-col items-center">{paid&&<TicketQr value={t.id} size={82} label="QR vé phim"/>}<button disabled={!paid||busy||loading} className={button} onClick={()=>doPrint('MOVIE',[t])}>In vé này</button></div></div>)}
    </section>
    <section className="border rounded-lg p-4 bg-amber-50"><h4 className="font-bold mb-2">Phiếu nhận bỏng nước</h4>
    {!details?<p>Chưa xác minh được đơn bỏng nước.</p>:!food?.total?<p>Không mua bỏng nước.</p>:<>
    {food.items.map(i=><div key={i.product_id} className="flex justify-between gap-3"><span>{i.quantity} × {i.name}</span><b>{money(i.unit_price*i.quantity)}</b></div>)}
    <p className="mt-2">Tổng bỏng nước: <b>{money(food.total)}</b></p>
    <p>Trạng thái: <b>{orderLabels[food.status]||food.status}</b></p>
-   {eligible?<p className="break-all mt-2">Mã nhận: <code className="select-all">{food.pickup_code}</code></p>:<p className="text-sm text-gray-600">Không phát hành mã nhận hàng khi đơn chưa đủ điều kiện hoặc đã nhận.</p>}
+   {eligible?<div className="break-all mt-2"><TicketQr value={food.pickup_code} size={120} label="QR nhận bỏng nước"/><p>Mã nhận: <code className="select-all">{food.pickup_code}</code></p></div>:<p className="text-sm text-gray-600">Không phát hành mã nhận hàng khi đơn chưa đủ điều kiện hoặc đã nhận.</p>}
    </>}
    </section>
    {details&&<section className="text-sm border rounded-lg p-4 space-y-1"><p>Tiền vé: {money(details.original_amount)}</p><p>Giảm voucher {details.voucher_code||''}: −{money(details.discount_amount)}</p><p>Tiền bỏng nước: {money(food?.total)}</p><p className="font-bold">{paid?'Tổng đã thanh toán':'Tổng đơn'}: {money(details.total_amount)}</p><p>Yêu cầu in vé: {details.movie_requests} · Phiếu bỏng nước: {details.concession_requests}</p>{!paid&&<p className="text-red-600">Chưa xác nhận thanh toán, không thể in.</p>}</section>}
