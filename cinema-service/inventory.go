@@ -62,7 +62,7 @@ func inventoryDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
  // The global catalog is shared, but the legacy stock is deliberately never
  // used as a default for the new branch. Price is a suggested initial value.
  if err:=tx.NewRaw("SELECT p.id,p.name,p.category,coalesce(i.price,p.price) AS price,coalesce(i.stock,0) AS stock,coalesce(i.enabled,false) AS enabled,coalesce(i.revision,0) AS revision,(i.product_id IS NOT NULL) AS configured FROM concession_products p LEFT JOIN cinema_setup_inventory i ON i.product_id=p.id AND i.branch_id=? ORDER BY p.category,p.name,p.id",b.ID).Scan(ctx,&result.Products);err!=nil{return nil,err}
- err:=tx.NewRaw("SELECT l.id,l.product_id,p.name AS product_name,u.name AS actor_name,l.old_stock,l.new_stock,l.old_price,l.new_price,l.old_enabled,l.new_enabled,l.reason,l.created_at FROM cinema_setup_inventory_log l JOIN concession_products p ON p.id=l.product_id JOIN users u ON u.id=l.actor_id WHERE l.branch_id=? ORDER BY l.id DESC LIMIT 100",b.ID).Scan(ctx,&result.Logs)
+ err:=tx.NewRaw("SELECT l.id,l.product_id,p.name AS product_name,l.actor_name,l.old_stock,l.new_stock,l.old_price,l.new_price,l.old_enabled,l.new_enabled,l.reason,l.created_at FROM cinema_setup_inventory_log l JOIN concession_products p ON p.id=l.product_id WHERE l.branch_id=? ORDER BY l.id DESC LIMIT 100",b.ID).Scan(ctx,&result.Logs)
  return result,err
 }
 func saveInventory(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,w http.ResponseWriter,r *http.Request)(any,error){
@@ -91,6 +91,8 @@ func saveInventory(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcces
  }else{
   if _,err:=tx.ExecContext(ctx,"INSERT INTO cinema_setup_inventory(branch_id,product_id,price,stock,enabled,revision) VALUES(?,?,?,?,?,?)",b.ID,productID,in.Price,in.Stock,in.Enabled,revision);err!=nil{return nil,err}
  }
- if _,err:=tx.ExecContext(ctx,"INSERT INTO cinema_setup_inventory_log(branch_id,product_id,actor_id,old_stock,new_stock,old_price,new_price,old_enabled,new_enabled,reason) VALUES(?,?,?,?,?,?,?,?,?,?)",b.ID,productID,a.UserID,old.Stock,in.Stock,oldPrice,in.Price,oldEnabled,in.Enabled,in.Reason);err!=nil{return nil,err}
+ var actorName string
+ if err:=tx.NewRaw("SELECT name FROM users WHERE id=?",a.UserID).Scan(ctx,&actorName);err!=nil{return nil,err}
+ if _,err:=tx.ExecContext(ctx,"INSERT INTO cinema_setup_inventory_log(branch_id,product_id,actor_id,actor_name,old_stock,new_stock,old_price,new_price,old_enabled,new_enabled,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)",b.ID,productID,a.UserID,actorName,old.Stock,in.Stock,oldPrice,in.Price,oldEnabled,in.Enabled,in.Reason);err!=nil{return nil,err}
  return inventoryProduct{ID:productID,Name:name,Category:category,Price:in.Price,Stock:in.Stock,Enabled:in.Enabled,Revision:revision,Configured:true},nil
 }
