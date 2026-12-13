@@ -454,8 +454,8 @@ const ShowtimeFormPage = () => {
                   >
                     <option value="">-- Chọn phòng chiếu --</option>
                     {rooms.map((room) => (
-                      <option key={room.id} value={room.id}>
-                        Phòng {room.room_number} - {getRoomTypeLabel(room.room_type)}
+                      <option key={room.id} value={room.id} disabled={!isEditing&&(room.actual_seats!==room.capacity||!room.actual_seats)}>
+                        Phòng {room.room_number} - {getRoomTypeLabel(room.room_type)} ({room.actual_seats??0}/{room.capacity} ghế){room.actual_seats!==room.capacity||!room.actual_seats?' – Chưa đủ ghế':''}
                       </option>
                     ))}
                   </select>
