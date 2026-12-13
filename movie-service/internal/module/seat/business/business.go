@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"movie-service/internal/pkg/paging"
 
 	"movie-service/internal/module/seat/entity"
 	"movie-service/internal/pkg/caching"
@@ -20,7 +19,8 @@ var (
 	ErrInvalidSeatData         = fmt.Errorf("invalid seat data")
 	ErrInvalidStatusTransition = fmt.Errorf("invalid status transition")
 	ErrSeatNotFound            = fmt.Errorf("seat not found")
-	ErrSeatPositionExists      = fmt.Errorf("seat position already exists in this room")
+	ErrSeatLayoutProtected = fmt.Errorf("phòng đã có lịch chiếu hoặc đã đủ số ghế; không thể thay đổi cấu trúc ghế")
+ ErrSeatPositionExists      = fmt.Errorf("seat position already exists in this room")
 )
 
 type SeatBiz interface {
@@ -113,25 +113,10 @@ func (b *business) GetSeats(ctx context.Context, page, size int, search, roomId,
 
 	offset := (page - 1) * size
 
-	pagingObj := &paging.Paging{
-		Limit:  size,
-		Offset: offset,
-	}
-
-	seats, err := b.repository.GetMany(ctx, size, offset, search, roomId, rowNumber, seatType, status)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get seats: %w", err)
-	}
-
-	callbackTotal := func() (int, error) {
-		return b.repository.GetTotalCount(ctx, search, roomId, rowNumber, seatType, status)
-	}
-
-	total, err := caching.UseCacheWithRO(ctx, b.roCache, b.cache, keySeatsListWithFilters(pagingObj, search+":total", roomId, rowNumber, seatType, status), CACHE_TTL_30_MINS, callbackTotal)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get total count: %w", err)
-	}
-
+ seats,err:=b.repository.GetMany(ctx,size,offset,search,roomId,rowNumber,seatType,status)
+ if err!=nil{return nil,0,fmt.Errorf("failed to get seats: %w",err)}
+ total,err:=b.repository.GetTotalCount(ctx,search,roomId,rowNumber,seatType,status)
+ if err!=nil{return nil,0,fmt.Errorf("failed to get total count: %w",err)}
 	return seats, total, nil
 }
 
