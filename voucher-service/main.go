@@ -29,6 +29,9 @@ type actor struct {
 	Role string
 }
 type voucher struct {
+ BranchScope string `json:"branch_scope"`
+ BranchNames string `json:"branch_names"`
+ BranchIDs []string `json:"branch_ids,omitempty" bun:"-"`
 	ID                string    `json:"id"`
 	Code              string    `json:"code"`
 	Name              string    `json:"name"`
@@ -51,9 +54,11 @@ type voucher struct {
 	UsedQuantity      int       `json:"used_quantity"`
 }
 
-const columns = "v.id,v.code,v.name,v.description,v.discount_type,v.discount_value,v.max_discount,v.min_order_amount,v.min_ticket_quantity,v.total_quantity,v.claimed_quantity,v.target_type,v.start_at,v.end_at,v.status"
+const columns = "v.id,v.code,v.name,v.description,v.discount_type,v.discount_value,v.max_discount,v.min_order_amount,v.min_ticket_quantity,v.total_quantity,v.claimed_quantity,v.target_type,v.start_at,v.end_at,v.status" + scopeColumns
 
 type booking struct {
+ BranchID string `json:"branch_id"`
+ BranchName string `json:"branch_name"`
 	ID             string    `json:"id"`
 	UserID         string    `json:"-"`
 	Status         string    `json:"status"`
@@ -170,7 +175,7 @@ func (s *server) handle(auth, admin bool, h endpoint) http.HandlerFunc {
 }
 func (s *server) public(_ http.ResponseWriter, r *http.Request, _ actor) (any, error) {
 	result := []voucher{}
-	err := s.db.NewRaw("SELECT "+columns+" FROM vouchers v WHERE v.status='ACTIVE' AND now() >= v.start_at AND now()<v.end_at ORDER BY v.end_at,v.code LIMIT 200").Scan(r.Context(), &result)
+	err := s.db.NewRaw("SELECT "+columns+" FROM vouchers v WHERE v.status='ACTIVE' AND now() >= v.start_at AND now()<v.end_at"+publicScope+" ORDER BY v.end_at,v.code LIMIT 200").Scan(r.Context(), &result)
 	return result, err
 }
 func (s *server) mine(ctx context.Context, db bun.IDB, uid string) ([]voucher, error) {
@@ -197,7 +202,10 @@ func (s *server) claim(_ http.ResponseWriter, r *http.Request, a actor) (any, er
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if !active(v, time.Now()) || v.ClaimedQuantity >= v.TotalQuantity {
+		available,err:=scopeAvailable(ctx,tx,id)
+ if err!=nil{return err}
+ if !available{return fail(409,"Chi nhánh áp dụng voucher chưa mở bán")}
+ if !active(v, time.Now()) || v.ClaimedQuantity >= v.TotalQuantity {
 			return fail(409, "Voucher hết lượt hoặc không còn hiệu lực")
 		}
 		result = uuid.NewString()
@@ -243,7 +251,7 @@ func discount(v voucher, amount int64, tickets int, newCustomer bool, now time.T
 }
 func (s *server) loadBooking(ctx context.Context, db bun.IDB, id, uid string, lock bool) (booking, error) {
 	var b booking
-	query := "SELECT b.id,b.user_id,b.status,b.booking_type,b.checkout_status,round(coalesce(b.original_amount,b.total_amount))::bigint AS original_amount,round(b.discount_amount)::bigint AS discount_amount,round(b.total_amount)::bigint AS total_amount,round(b.concession_amount)::bigint AS concession_amount,coalesce(b.voucher_code,'') AS voucher_code,b.created_at+interval '5 minutes' AS expires_at,m.title AS movie_title,coalesce(m.poster_url,'') AS poster_url,st.start_time,r.room_number,u.name AS customer_name,u.email FROM bookings b JOIN showtimes st ON st.id=b.showtime_id JOIN movies m ON m.id=st.movie_id JOIN rooms r ON r.id=st.room_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?"
+	query := "SELECT cb.branch_id,c.name AS branch_name,b.id,b.user_id,b.status,b.booking_type,b.checkout_status,round(coalesce(b.original_amount,b.total_amount))::bigint AS original_amount,round(b.discount_amount)::bigint AS discount_amount,round(b.total_amount)::bigint AS total_amount,round(b.concession_amount)::bigint AS concession_amount,coalesce(b.voucher_code,'') AS voucher_code,b.created_at+interval '5 minutes' AS expires_at,m.title AS movie_title,coalesce(m.poster_url,'') AS poster_url,st.start_time,r.room_number,u.name AS customer_name,u.email FROM bookings b JOIN cinema_booking_branches cb ON cb.booking_id=b.id JOIN cinema_branches c ON c.id=cb.branch_id JOIN showtimes st ON st.id=b.showtime_id JOIN movies m ON m.id=st.movie_id JOIN rooms r ON r.id=st.room_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?"
 	if lock {
 		query += " FOR UPDATE OF b"
 	}
@@ -270,7 +278,12 @@ func (s *server) eligible(ctx context.Context, db bun.IDB, b booking) ([]voucher
 			v.Reason = "Voucher " + v.ClaimStatus
 			continue
 		}
-		v.Discount, v.Reason = discount(*v, b.OriginalAmount, len(b.Seats), newCustomer, time.Now())
+		if v.BranchScope=="SELECTED"{
+ var allowed bool
+ if err:=db.NewRaw("SELECT EXISTS(SELECT 1 FROM voucher_branches WHERE voucher_id=? AND branch_id=?)",v.ID,b.BranchID).Scan(ctx,&allowed);err!=nil{return nil,err}
+ if !allowed{v.Reason="Voucher không áp dụng tại "+b.BranchName;continue}
+ }
+ v.Discount, v.Reason = discount(*v, b.OriginalAmount, len(b.Seats), newCustomer, time.Now())
 	}
 	return vs, nil
 }
@@ -361,9 +374,12 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, a actor) (any, 
 
 var codePattern = regexp.MustCompile("^[A-Z0-9_-]{3,32}$")
 
-func (s *server) adminList(_ http.ResponseWriter, r *http.Request, _ actor) (any, error) {
+func (s *server) adminList(_ http.ResponseWriter, r *http.Request, a actor) (any, error) {
 	vs := []voucher{}
-	err := s.db.NewRaw("SELECT "+columns+",(SELECT count(*) FROM voucher_usages x JOIN user_vouchers uv ON uv.id=x.user_voucher_id WHERE uv.voucher_id=v.id AND x.status='USED')::int AS used_quantity FROM vouchers v ORDER BY v.created_at DESC").Scan(r.Context(), &vs)
+	q:="SELECT "+columns+",(SELECT count(*) FROM voucher_usages x JOIN user_vouchers uv ON uv.id=x.user_voucher_id WHERE uv.voucher_id=v.id AND x.status='USED')::int AS used_quantity FROM vouchers v WHERE true"
+ var args []any
+ if a.Role!="admin"{q+=managerScope;args=append(args,a.ID)}
+ err:=s.db.NewRaw(q+" ORDER BY v.created_at DESC",args...).Scan(r.Context(),&vs)
 	return vs, err
 }
 func validateVoucher(v voucher) error {
@@ -406,21 +422,22 @@ func (s *server) adminCreate(w http.ResponseWriter, r *http.Request, a actor) (a
 	if err := validateVoucher(v); err != nil {
 		return nil, err
 	}
-	v.ID = uuid.NewString()
-	result, err := s.db.ExecContext(r.Context(), "INSERT INTO vouchers(id,code,name,description,discount_type,discount_value,max_discount,min_order_amount,min_ticket_quantity,total_quantity,target_type,start_at,end_at,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING", v.ID, v.Code, v.Name, v.Description, v.DiscountType, v.DiscountValue, v.MaxDiscount, v.MinOrderAmount, v.MinTicketQuantity, v.TotalQuantity, v.TargetType, v.StartAt, v.EndAt, v.Status, a.ID)
-	if err != nil {
-		return nil, err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return nil, err
-	}
-	if n == 0 {
-		return nil, fail(409, "Mã voucher đã tồn tại")
-	}
+ if err:=normalizeScope(&v);err!=nil{return nil,err}
+ v.ID=uuid.NewString()
+ err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
+ if err:=validateScopeAccess(ctx,tx,a,v);err!=nil{return err}
+ result, err := tx.ExecContext(ctx, "INSERT INTO vouchers(id,code,name,description,discount_type,discount_value,max_discount,min_order_amount,min_ticket_quantity,total_quantity,target_type,start_at,end_at,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING", v.ID, v.Code, v.Name, v.Description, v.DiscountType, v.DiscountValue, v.MaxDiscount, v.MinOrderAmount, v.MinTicketQuantity, v.TotalQuantity, v.TargetType, v.StartAt, v.EndAt, v.Status, a.ID)
+ if err!=nil{return err}
+ n,err:=result.RowsAffected();if err!=nil{return err};if n==0{return fail(409,"Mã voucher đã tồn tại")}
+ for _,id:=range v.BranchIDs{
+ if _,err:=tx.ExecContext(ctx,"INSERT INTO voucher_branches(voucher_id,branch_id) VALUES(?,?)",v.ID,id);err!=nil{return err}
+ }
+ return nil
+ })
+ if err!=nil{return nil,err}
 	return v, nil
 }
-func (s *server) adminStatus(w http.ResponseWriter, r *http.Request, _ actor) (any, error) {
+func (s *server) adminStatus(w http.ResponseWriter, r *http.Request, a actor) (any, error) {
 	var body struct {
 		Status string `json:"status"`
 	}
@@ -430,14 +447,18 @@ func (s *server) adminStatus(w http.ResponseWriter, r *http.Request, _ actor) (a
 	if body.Status != "ACTIVE" && body.Status != "INACTIVE" && body.Status != "DRAFT" {
 		return nil, fail(400, "Trạng thái không hợp lệ")
 	}
-	result, err := s.db.ExecContext(r.Context(), "UPDATE vouchers SET status=? WHERE id=?", body.Status, r.PathValue("id"))
-	if err != nil {
-		return nil, err
-	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return nil, fail(404, "Voucher không tồn tại")
-	}
+ err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
+ var v voucher
+ v.ID=r.PathValue("id")
+ v.BranchIDs=[]string{}
+ if err:=tx.NewRaw("SELECT branch_id FROM voucher_branches WHERE voucher_id=? ORDER BY branch_id",v.ID).Scan(ctx,&v.BranchIDs);err!=nil{return err}
+ v.BranchScope="ALL";if len(v.BranchIDs)>0{v.BranchScope="SELECTED"}
+ if err:=validateScopeAccess(ctx,tx,a,v);err!=nil{return err}
+ res,err:=tx.ExecContext(ctx,"UPDATE vouchers SET status=? WHERE id=?",body.Status,v.ID)
+ if err!=nil{return err};n,err:=res.RowsAffected();if err!=nil{return err};if n==0{return fail(404,"Voucher không tồn tại")}
+ return nil
+ })
+ if err!=nil{return nil,err}
 	return body, nil
 }
 
@@ -474,7 +495,8 @@ func main() {
 	mux.HandleFunc("POST /api/v1/vouchers/{id}/claim", s.handle(true, false, s.claim))
 	mux.HandleFunc("GET /api/v1/bookings/{id}/checkout", s.handle(true, false, s.view))
 	mux.HandleFunc("POST /api/v1/bookings/{id}/checkout", s.handle(true, false, s.confirm))
-	mux.HandleFunc("GET /api/v1/admin/vouchers", s.handle(true, true, s.adminList))
+	mux.HandleFunc("GET /api/v1/admin/vouchers/branches",s.handle(true,true,s.adminBranches))
+ mux.HandleFunc("GET /api/v1/admin/vouchers", s.handle(true, true, s.adminList))
 	mux.HandleFunc("POST /api/v1/admin/vouchers", s.handle(true, true, s.adminCreate))
 	mux.HandleFunc("PATCH /api/v1/admin/vouchers/{id}/status", s.handle(true, true, s.adminStatus))
 	go func() {
