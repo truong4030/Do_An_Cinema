@@ -102,6 +102,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		datastore.CreateCinemaBranchTables,
 		datastore.CreateCinemaWorkspaceTables,
 		datastore.CreateCinemaSalesFoundation,
+		datastore.CreateCinemaVoucherScopes,
 	}
 
 	for _, migrateFunc := range migrationFuncs {
@@ -122,6 +123,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 
 func DropAllTables(ctx context.Context, db *bun.DB) error {
 	dropFuncs := []func(context.Context, *bun.DB) error{
+		datastore.DropCinemaVoucherScopes,
 		datastore.DropCinemaSalesFoundation,
 		datastore.DropCinemaWorkspaceTables,
 		datastore.DropCinemaBranchTables,
