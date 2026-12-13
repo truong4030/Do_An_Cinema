@@ -50,7 +50,13 @@ func CreateCinemaLivePromotion(ctx context.Context,db *bun.DB)error{
    BEGIN
     IF TG_OP<>'INSERT' THEN
      IF TG_TABLE_NAME='rooms' THEN old_bid:=OLD.branch_id;
-     ELSE SELECT branch_id INTO STRICT old_bid FROM rooms WHERE id=OLD.room_id; END IF;
+     ELSE
+      SELECT branch_id INTO old_bid FROM rooms WHERE id=OLD.room_id;
+      -- Cascading deletion from a room already removed is safe: the parent
+      -- guard rejects deletion of every nonlegacy room before the cascade.
+      IF NOT FOUND AND TG_OP='DELETE' THEN RETURN OLD; END IF;
+      IF old_bid IS NULL THEN RAISE EXCEPTION 'Asset without parent room' USING ERRCODE='23514'; END IF;
+     END IF;
      IF old_bid<>'00000000-0000-4000-8000-000000000001' THEN
       RAISE EXCEPTION 'Promoted assets are frozen until activation phase' USING ERRCODE='23514';
      END IF;
