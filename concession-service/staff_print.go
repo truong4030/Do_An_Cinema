@@ -40,7 +40,7 @@ func validID(id string)bool{
  return len(id)==36 && err==nil
 }
 
-func readPrintBookings(ctx context.Context,db bun.IDB,ids []string)([]printBooking,error){
+func readPrintBookings(ctx context.Context,db bun.IDB,ids []string,branchID string)([]printBooking,error){
  rows:=[]printBooking{}
  if len(ids)==0{return rows,nil}
  q:=`SELECT b.id AS booking_id,b.status AS booking_status,
@@ -53,8 +53,11 @@ func readPrintBookings(ctx context.Context,db bun.IDB,ids []string)([]printBooki
  LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE print_type IN ('MOVIE','ALL')) AS movie_requests,
  count(*) FILTER (WHERE print_type IN ('CONCESSION','ALL')) AS concession_requests,
  max(created_at) AS last_requested_at FROM concession_print_logs WHERE booking_id=b.id) pl ON true
- WHERE b.id IN (?) AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id='00000000-0000-4000-8000-000000000001')`
- if err:=db.NewRaw(q,bun.In(ids)).Scan(ctx,&rows);err!=nil{return nil,err}
+ WHERE b.id IN (?) AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id=?)`
+ if err:=db.NewRaw(q,bun.In(ids),branchID).Scan(ctx,&rows);err!=nil{return nil,err}
+ // Restrict all dependent reads to bookings actually returned by the branch filter.
+ ids=make([]string,0,len(rows));for _,row:=range rows{ids=append(ids,row.BookingID)}
+ if len(ids)==0{return rows,nil}
  // Two bulk queries for concessions; no request/query per ticket.
  orders:=[]order{}
  if err:=db.NewRaw("SELECT booking_id,pickup_code,status,total FROM concession_orders WHERE booking_id IN (?)",bun.In(ids)).Scan(ctx,&orders);err!=nil{return nil,err}
@@ -95,13 +98,15 @@ func(s *server) staffBatch(w http.ResponseWriter,r *http.Request,a actor)(any,er
  if len(req.IDs)<1||len(req.IDs)>200{return nil,fail(400,"Mỗi lần tra cứu từ 1 đến 200 đơn")}
  seen:=map[string]bool{};ids:=[]string{}
  for _,id:=range req.IDs{if !validID(id){return nil,fail(400,"Mã đặt vé không hợp lệ")};if !seen[id]{seen[id]=true;ids=append(ids,id)}}
- return readPrintBookings(r.Context(),s.db,ids)
+ branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
+ return readPrintBookings(r.Context(),s.db,ids,branchID)
 }
 
 func(s *server) staffBooking(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
  if !s.canViewTickets(r.Context(),a){return nil,fail(403,"Không có quyền tra cứu vé")}
  id:=r.PathValue("id");if !validID(id){return nil,fail(400,"Mã đặt vé không hợp lệ")}
- rows,err:=readPrintBookings(r.Context(),s.db,[]string{id});if err!=nil{return nil,err}
+ branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
+ rows,err:=readPrintBookings(r.Context(),s.db,[]string{id},branchID);if err!=nil{return nil,err}
  if len(rows)!=1{return nil,fail(404,"Không tìm thấy đơn đặt vé")};return rows[0],nil
 }
 
@@ -110,9 +115,10 @@ func(s *server) lookupPickup(w http.ResponseWriter,r *http.Request,a actor)(any,
  var req struct{Code string `json:"code"`}
  if err:=decode(w,r,&req);err!=nil{return nil,err}
  code:=strings.ToLower(strings.TrimSpace(req.Code));if !validID(code){return nil,fail(400,"Mã nhận hàng không hợp lệ")}
+ branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
  var id string
- if err:=s.db.NewRaw("SELECT booking_id FROM concession_orders WHERE pickup_code=? AND total>0",code).Scan(r.Context(),&id);err!=nil{return nil,err}
- rows,err:=readPrintBookings(r.Context(),s.db,[]string{id});if err!=nil{return nil,err}
+ if err:=s.db.NewRaw("SELECT o.booking_id FROM concession_orders o JOIN cinema_booking_branches cb ON cb.booking_id=o.booking_id WHERE o.pickup_code=? AND o.total>0 AND cb.branch_id=?",code,branchID).Scan(r.Context(),&id);err!=nil{return nil,err}
+ rows,err:=readPrintBookings(r.Context(),s.db,[]string{id},branchID);if err!=nil{return nil,err}
  if len(rows)!=1{return nil,fail(404,"Không tìm thấy đơn")};return rows[0],nil
 }
 
@@ -136,9 +142,10 @@ func(s *server) logPrint(w http.ResponseWriter,r *http.Request,a actor)(any,erro
  raw,err:=json.Marshal(req.TicketIDs);if err!=nil{return nil,err}
  var printed printBooking
  err=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
+  branchID,err:=staffBranch(ctx,tx,r,a);if err!=nil{return err}
   var id string
-  if err:=tx.NewRaw("SELECT id FROM bookings WHERE id=? FOR UPDATE",req.BookingID).Scan(ctx,&id);err!=nil{return err}
-  rows,err:=readPrintBookings(ctx,tx,[]string{id});if err!=nil{return err};if len(rows)!=1{return sql.ErrNoRows}
+  if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN cinema_booking_branches cb ON cb.booking_id=b.id WHERE b.id=? AND cb.branch_id=? FOR UPDATE OF b",req.BookingID,branchID).Scan(ctx,&id);err!=nil{return err}
+  rows,err:=readPrintBookings(ctx,tx,[]string{id},branchID);if err!=nil{return err};if len(rows)!=1{return sql.ErrNoRows}
   printed=rows[0]
   if !printed.Paid||printed.BookingStatus!="CONFIRMED"{return fail(409,"Đơn chưa xác nhận thanh toán hoặc đã hủy")}
   if movie{
