@@ -15,6 +15,8 @@ import (
 	"github.com/uptrace/bun"
 )
 
+const legacyShowtimeScope = "st.room_id IN (SELECT id FROM rooms WHERE branch_id='00000000-0000-4000-8000-000000000001')"
+
 type Repository struct {
 	db   *bun.DB
 	roDb *bun.DB
@@ -55,7 +57,7 @@ func (r *Repository) Create(ctx context.Context, showtime *entity.Showtime) erro
 func lockReadyRoom(ctx context.Context,tx bun.Tx,id string)error{
  var capacity int
  var status string
- if err:=tx.NewRaw("SELECT capacity,status FROM rooms WHERE id=? FOR UPDATE",id).Scan(ctx,&capacity,&status);err!=nil{return err}
+ if err:=tx.NewRaw("SELECT capacity,status FROM rooms WHERE id=? AND branch_id='00000000-0000-4000-8000-000000000001' FOR UPDATE",id).Scan(ctx,&capacity,&status);err!=nil{return err}
  if status!="ACTIVE"{return roomBusiness.ErrRoomNotActive}
  var count int
  if err:=tx.NewRaw("SELECT count(*) FROM seats WHERE room_id=?",id).Scan(ctx,&count);err!=nil{return err}
@@ -67,6 +69,7 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 	result, err := r.db.NewDelete().
 		Model((*entity.Showtime)(nil)).
 		Where("id = ?", id).
+        Where(legacyShowtimeScope).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to delete showtime: %w", err)
@@ -92,6 +95,7 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*entity.Showtime, 
 		Relation("Movie").
 		Relation("Room").
 		Where("st.id = ?", id).
+        Where(legacyShowtimeScope).
 		Scan(ctx)
 	if err != nil {
 		return nil, err
@@ -116,6 +120,7 @@ func (r *Repository) GetMany(ctx context.Context, limit, offset int, search, mov
 	query := r.roDb.
 		NewSelect().
 		Model((*entity.Showtime)(nil)).
+        Where(legacyShowtimeScope).
 		Relation("Movie").
 		Relation("Room")
 
@@ -125,7 +130,7 @@ func (r *Repository) GetMany(ctx context.Context, limit, offset int, search, mov
 
 	if search != "" {
 		searchPattern := "%" + strings.ToLower(search) + "%"
-		query = query.Where("LOWER(st.format) LIKE ? OR LOWER(st.status) LIKE ?", searchPattern, searchPattern)
+		query = query.Where("(LOWER(st.format) LIKE ? OR LOWER(st.status) LIKE ?)", searchPattern, searchPattern)
 	}
 
 	if movieId != "" {
@@ -176,7 +181,7 @@ func (r *Repository) GetTotalCount(ctx context.Context, search, movieId, roomId 
 
 	if search != "" {
 		searchPattern := "%" + strings.ToLower(search) + "%"
-		query = query.Where("LOWER(st.format) LIKE ? OR LOWER(st.status) LIKE ?", searchPattern, searchPattern)
+		query = query.Where("(LOWER(st.format) LIKE ? OR LOWER(st.status) LIKE ?)", searchPattern, searchPattern)
 	}
 
 	if movieId != "" {
@@ -215,6 +220,7 @@ func (r *Repository) GetByMovie(ctx context.Context, movieId string) ([]*entity.
 	var showtimes []*entity.Showtime
 	err := r.roDb.NewSelect().
 		Model(&showtimes).
+        Where(legacyShowtimeScope).
 		Where("movie_id = ?", movieId).
 		Where("status IN (?)", bun.In([]entity.ShowtimeStatus{
 			entity.ShowtimeStatusScheduled,
@@ -235,6 +241,7 @@ func (r *Repository) GetUpcoming(ctx context.Context, limit int) ([]*entity.Show
 	var showtimes []*entity.Showtime
 	err := r.roDb.NewSelect().
 		Model(&showtimes).
+        Where(legacyShowtimeScope).
 		Where("start_time > ?", now).
 		Where("status = ?", entity.ShowtimeStatusScheduled).
 		Order("start_time ASC").
@@ -253,17 +260,18 @@ func (r *Repository) Update(ctx context.Context, showtime *entity.Showtime) erro
 
  return r.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
   var oldRoom string
-  if err:=tx.NewRaw("SELECT room_id FROM showtimes WHERE id=?",showtime.Id).Scan(ctx,&oldRoom);err!=nil{return err}
+  if err:=tx.NewRaw("SELECT room_id FROM showtimes WHERE id=? AND room_id IN (SELECT id FROM rooms WHERE branch_id='00000000-0000-4000-8000-000000000001')",showtime.Id).Scan(ctx,&oldRoom);err!=nil{return err}
   if oldRoom!=showtime.RoomId{
    if err:=lockReadyRoom(ctx,tx,showtime.RoomId);err!=nil{return err}
   }
-  _,err:=tx.NewUpdate().Model(showtime).Where("id=?",showtime.Id).Exec(ctx);return err
+  _,err:=tx.NewUpdate().Model(showtime).Where("id=?",showtime.Id).Where(legacyShowtimeScope).Exec(ctx);return err
  })
 }
 
 func (r *Repository) CheckConflict(ctx context.Context, roomId string, startTime, endTime time.Time, excludeId string) (bool, error) {
 	query := r.roDb.NewSelect().
 		Model((*entity.Showtime)(nil)).
+        Where(legacyShowtimeScope).
 		Where("room_id = ?", roomId).
 		Where("status IN (?)", bun.In([]entity.ShowtimeStatus{
 			entity.ShowtimeStatusScheduled,
@@ -288,6 +296,7 @@ func (r *Repository) GetByIds(ctx context.Context, ids []string) ([]*entity.Show
 
 	query := r.roDb.NewSelect().
 		Model(&showtimes).
+        Where(legacyShowtimeScope).
 		Relation("Movie").
 		Relation("Room").
 		Where("st.id IN (?)", bun.In(ids)).
