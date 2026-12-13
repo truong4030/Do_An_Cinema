@@ -13,6 +13,7 @@ const PermissionManagementPage = () => {
   const [originalPermissions, setOriginalPermissions] = useState({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [showPermissionCodes, setShowPermissionCodes] = useState(false)
   const [error, setError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
 
@@ -131,8 +132,8 @@ const PermissionManagementPage = () => {
   const getRoleName = (roleName) => {
     const roleMap = {
       admin: 'Quản trị viên',
-      manager_staff: 'Nhân viên quản lý',
-      ticket_staff: 'Nhân viên vé',
+      manager_staff: 'Nhân viên quản lý rạp',
+      ticket_staff: 'Nhân viên bán vé',
       customer: 'Khách hàng'
     }
     return roleMap[roleName] || roleName
@@ -153,10 +154,10 @@ const PermissionManagementPage = () => {
       movie_manage: 'Quản lý phim',
       showtime_manage: 'Quản lý suất chiếu',
       seat_manage: 'Quản lý ghế',
-      report_view: 'Xem báo cáo',
+      report_view: 'Xem báo cáo, thống kê',
       profile_view: 'Xem hồ sơ',
       profile_update: 'Cập nhật hồ sơ',
-      booking_create: 'Tạo đặt vé',
+      booking_create: 'Đặt vé',
       booking_manage: 'Quản lý đặt vé',
       ticket_issue: 'Xuất vé',
       payment_process: 'Xử lý thanh toán',
@@ -228,6 +229,13 @@ const PermissionManagementPage = () => {
 
         {/* Permission Matrix */}
         <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="text-base font-semibold text-gray-900">Bảng phân quyền theo vai trò</h2>
+            <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+              <input type="checkbox" checked={showPermissionCodes} onChange={e => setShowPermissionCodes(e.target.checked)} />
+              Hiện mã quyền kỹ thuật
+            </label>
+          </div>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
@@ -238,14 +246,18 @@ const PermissionManagementPage = () => {
                   {permissions.map(permission => (
                     <th
                       key={permission.id}
-                      className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider"
+                      className="px-4 py-3 text-center text-sm font-medium text-gray-700"
                       style={{ minWidth: '140px' }}
+                      scope="col"
+                      title={permission.code}
                     >
                       <div className="flex flex-col items-center">
                         <span>{getPermissionName(permission.code, permission.name)}</span>
-                        <span className="text-xs text-gray-400 font-normal normal-case mt-1">
-                          {permission.code}
-                        </span>
+                        {showPermissionCodes && (
+                          <span className="text-xs text-gray-400 font-normal mt-1">
+                            {permission.code}
+                          </span>
+                        )}
                       </div>
                     </th>
                   ))}
@@ -269,6 +281,7 @@ const PermissionManagementPage = () => {
                           <input
                             type="checkbox"
                             checked={hasPermission}
+                            aria-label={`${getRoleName(role.name)} – ${getPermissionName(permission.code, permission.name)}`}
                             onChange={() => togglePermission(role.id, permission.id)}
                             className="w-5 h-5 text-blue-600 rounded focus:ring-blue-500 cursor-pointer"
                           />
@@ -289,7 +302,7 @@ const PermissionManagementPage = () => {
             <li>Tích chọn ô để gán quyền cho vai trò</li>
             <li>Bỏ tích để gỡ quyền khỏi vai trò</li>
             <li>Nhấn "Lưu thay đổi" để áp dụng các thay đổi</li>
-            <li>Trang sẽ tự động reload sau khi lưu để cập nhật menu</li>
+            <li>Trang sẽ tự động tải lại sau khi lưu để cập nhật danh mục chức năng</li>
           </ul>
         </Card>
       </div>
