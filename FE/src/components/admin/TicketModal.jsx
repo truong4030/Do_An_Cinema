@@ -1,135 +1,60 @@
 import { useEffect, useState } from 'react'
-import { FaTimes, FaTicketAlt, FaFilm, FaClock } from 'react-icons/fa'
-import { formatCurrency } from '../../utils/formatters'
-import { printTicket } from '../../utils/printTicket'
-import { concessionService } from '../../services/concessionService'
+import { FaTimes, FaTicketAlt } from 'react-icons/fa'
+import { concessionService, money, errorText } from '../../services/concessionService'
+import { printTickets, canPrintFood, orderLabels, showtimeText } from '../../utils/printTicket'
 
-export default function TicketModal({ ticket, isOpen, onClose }) {
-  const [concessionOrder, setConcessionOrder] = useState(null)
-  const [concessionError, setConcessionError] = useState('')
-
-  useEffect(() => {
-    if (!isOpen || !ticket?.booking_id) {
-      setConcessionOrder(null)
-      setConcessionError('')
-      return
-    }
-
-    let active = true
-    setConcessionOrder(null)
-    setConcessionError('')
-    concessionService.order(ticket.booking_id)
-      .then((order) => {
-        if (active) setConcessionOrder(order)
-      })
-      .catch((error) => {
-        if (active) setConcessionError(error.response?.data?.message || 'Không thể tải thông tin bắp nước.')
-      })
-
-    return () => {
-      active = false
-    }
-  }, [isOpen, ticket?.booking_id])
-
-  if (!isOpen || !ticket) return null
-
-  const handlePrint = async () => {
-    try {
-      await printTicket(ticket, concessionOrder)
-    } catch (error) {
-      window.alert(error.message || 'Không thể mở cửa sổ in vé.')
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[9999] p-4" style={{ zIndex: 9999 }}>
-      <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
-        <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <h3 className="text-lg font-semibold text-gray-900">Vé xem phim</h3>
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600"
-          >
-            <FaTimes />
-          </button>
-        </div>
-
-        <div className="p-6">
-          {/* Cinema Header */}
-          <div className="text-center mb-6">
-            <h1 className="text-2xl font-bold text-blue-600 mb-2">HQ Cinema</h1>
-            <p className="text-sm text-gray-600">Vé xem phim chính thức</p>
-          </div>
-
-          {/* Ticket Info */}
-          <div className="space-y-4">
-            <div className="flex justify-between items-center py-2 border-b border-gray-100">
-              <span className="text-sm font-medium text-gray-600">Mã vé:</span>
-              <span className="font-mono text-sm font-bold text-blue-700">{ticket.id}</span>
-            </div>
-
-            <div className="flex justify-between items-center py-2 border-b border-gray-100">
-              <span className="text-sm font-medium text-gray-600">Phim:</span>
-              <span className="text-sm font-semibold text-gray-900">{ticket.movie_title || 'N/A'}</span>
-            </div>
-
-            <div className="flex justify-between items-center py-2 border-b border-gray-100">
-              <span className="text-sm font-medium text-gray-600">Suất chiếu:</span>
-              <span className="text-sm text-gray-900">
-                {ticket.showtime_date} {ticket.showtime_time}
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center py-2 border-b border-gray-100">
-              <span className="text-sm font-medium text-gray-600">Ghế:</span>
-              <span className="text-sm font-bold text-gray-900">
-                {ticket.seat_row}{ticket.seat_number}
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center py-2 border-b border-gray-100">
-              <span className="text-sm font-medium text-gray-600">Loại ghế:</span>
-              <span className="text-sm text-gray-900">{ticket.seat_type || 'Standard'}</span>
-            </div>
-
-            <div className="flex justify-between items-center py-2">
-              <span className="text-sm font-medium text-gray-600">Tổng tiền:</span>
-              <span className="text-lg font-bold text-green-600">{formatCurrency(ticket.total_amount)}</span>
-            </div>
-          </div>
-
-          {/* Footer */}
-          <div className="mt-6 pt-4 border-t border-gray-200 text-center">
-            <p className="text-xs text-gray-500 mb-2">
-              Vui lòng xuất trình vé này khi vào rạp
-            </p>
-            <p className="text-xs text-gray-500">
-              Thời gian in: {new Date().toLocaleString('vi-VN')}
-            </p>
-          </div>
-
-          {concessionError && (
-            <p role="alert" className="mt-4 text-sm text-red-600">{concessionError}</p>
-          )}
-
-          {/* Action Buttons */}
-          <div className="flex gap-3 mt-6">
-            <button
-              onClick={handlePrint}
-              className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium flex items-center justify-center gap-2"
-            >
-              <FaTicketAlt className="text-xs" />
-              In vé
-            </button>
-            <button
-              onClick={onClose}
-              className="flex-1 px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-colors text-sm font-medium"
-            >
-              Đóng
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
+export default function TicketModal({ ticket, tickets, summary, isOpen, onClose, onPrinted }) {
+ const list=tickets|| (ticket?[ticket]:[])
+ const bookingId=list[0]?.booking_id
+ const [details,setDetails]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[paper,setPaper]=useState('80mm')
+ const [loading,setLoading]=useState(false)
+ useEffect(()=>{
+  if(!isOpen||!bookingId)return
+  let live=true
+  setDetails(summary||null);setError('');setLoading(true)
+  concessionService.staffBooking(bookingId).then(data=>{if(live)setDetails(data)}).catch(e=>{if(live){setError(errorText(e));setDetails(null)}}).finally(()=>{if(live)setLoading(false)})
+  return()=>{live=false}
+ },[isOpen,bookingId,summary])
+ if(!isOpen||!list.length)return null
+ const food=details?.order
+ const paid=details?.paid&&details.booking_status==='CONFIRMED'
+ const eligible=canPrintFood(details)
+ const doPrint=async(mode,selected=list)=>{
+  setBusy(true);setError('')
+  try{
+   await printTickets(selected,bookingId,mode,paper)
+   const updated=await concessionService.staffBooking(bookingId)
+   setDetails(updated);onPrinted?.(updated)
+  }catch(e){setError(errorText(e))}finally{setBusy(false)}
+ }
+ const button='px-3 py-2 rounded bg-blue-600 text-white disabled:bg-gray-300 disabled:cursor-not-allowed'
+ return <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999] p-4" style={{zIndex:9999}}><div role="dialog" aria-modal="true" aria-label="Xem trước và in vé" className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto text-gray-900">
+  <div className="sticky top-0 bg-white border-b flex justify-between items-center p-4"><h3 className="font-bold text-lg">Xem trước vé và phiếu nhận bỏng nước</h3><button onClick={onClose} disabled={busy} aria-label="Đóng"><FaTimes/></button></div>
+  <div className="p-5 space-y-4">
+   <p className="text-center text-blue-700 text-2xl font-bold">HQ Cinema</p>
+   <p className="text-sm break-all">Mã đặt vé: {bookingId}</p>
+   <p><b>{list[0].movie_title}</b> · {showtimeText(details)} · Phòng {details?.room_number??'—'}</p>
+   {loading&&<p>Đang kiểm tra thông tin đơn và thanh toán…</p>}
+   {error&&<p role="alert" className="bg-red-50 text-red-700 p-3 rounded">{error}</p>}
+   <section className="border rounded-lg p-4"><h4 className="font-bold mb-2">Vé xem phim ({list.length})</h4>
+   {list.map(t=><div key={t.id} className="border-t py-3 flex justify-between gap-3 items-center"><div className="min-w-0"><b>Ghế {t.seat_row}{t.seat_number} · {t.seat_type}</b><p className="text-xs break-all">{t.id}</p><p className="text-sm">{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}</p></div><button disabled={!paid||busy||loading} className={button} onClick={()=>doPrint('MOVIE',[t])}>In vé này</button></div>)}
+   </section>
+   <section className="border rounded-lg p-4 bg-amber-50"><h4 className="font-bold mb-2">Phiếu nhận bỏng nước</h4>
+   {!details?<p>Chưa xác minh được đơn bỏng nước.</p>:!food?.total?<p>Không mua bỏng nước.</p>:<>
+   {food.items.map(i=><div key={i.product_id} className="flex justify-between gap-3"><span>{i.quantity} × {i.name}</span><b>{money(i.unit_price*i.quantity)}</b></div>)}
+   <p className="mt-2">Tổng bỏng nước: <b>{money(food.total)}</b></p>
+   <p>Trạng thái: <b>{orderLabels[food.status]||food.status}</b></p>
+   {eligible?<p className="break-all mt-2">Mã nhận: <code className="select-all">{food.pickup_code}</code></p>:<p className="text-sm text-gray-600">Không phát hành mã nhận hàng khi đơn chưa đủ điều kiện hoặc đã nhận.</p>}
+   </>}
+   </section>
+   {details&&<section className="text-sm border rounded-lg p-4 space-y-1"><p>Tiền vé: {money(details.original_amount)}</p><p>Giảm voucher {details.voucher_code||''}: −{money(details.discount_amount)}</p><p>Tiền bỏng nước: {money(food?.total)}</p><p className="font-bold">{paid?'Tổng đã thanh toán':'Tổng đơn'}: {money(details.total_amount)}</p><p>Yêu cầu in vé: {details.movie_requests} · Phiếu bỏng nước: {details.concession_requests}</p>{!paid&&<p className="text-red-600">Chưa xác nhận thanh toán, không thể in.</p>}</section>}
+   <label className="block">Khổ giấy <select className="border rounded p-2 ml-2" value={paper} onChange={e=>setPaper(e.target.value)}><option value="80mm">In nhiệt 80 mm – liên tiếp, đường cắt</option><option value="A4">A4 – mỗi phiếu một trang</option></select></label>
+   <p className="text-xs text-gray-600">In toàn bộ tạo một vé cho mỗi ghế và tối đa một phiếu bỏng nước cho đơn. Mã nhận không thay đổi khi in lại. In không đánh dấu đã giao.</p>
+   <div className="flex flex-wrap gap-2">
+   <button className={button} disabled={!paid||busy||loading||!eligible} onClick={()=>doPrint('ALL')}><FaTicketAlt className="inline mr-1"/>In toàn bộ</button>
+   <button className={button} disabled={!paid||busy||loading} onClick={()=>doPrint('MOVIE')}>In vé phim</button>
+   <button className={button} disabled={!eligible||busy||loading} onClick={()=>doPrint('CONCESSION')}>In phiếu bỏng nước</button>
+   <button className="border rounded px-3 py-2" disabled={busy} onClick={onClose}>Đóng</button>
+   </div>
+  </div></div></div>
 }
