@@ -32,3 +32,6 @@ Chỉ recreate nếu build, dump, migration và smoke test đều exit 0. Smoke 
 2. Kiểm tra admin/manager/ticket_staff có RBAC nhưng không assignment không truy cập kho/đơn/in của HQ001; admin phân công HQ001 rồi thử lại. Với rạp DRAFT, không cho public catalog hoặc fulfillment kể cả admin.
 3. So sánh view và dữ liệu gốc của HQ001; HQ002, HQ003 còn đúng giá/stock đã thiết lập. SQL smoke kiểm tra view, giới hạn tồn, hoàn kho, trigger audit sai rạp, phase gate. Go test TestRequestedBranch chạy trong Docker build; TestBranchStockIsolation cần CONCESSION_TEST_DSN trỏ DB test riêng đã migrate, transaction rollback.
 4. Khi phase gate được tháo trong giai đoạn sau, bắt buộc chạy booking E2E ở mỗi rạp, song song mua số lượng vượt stock, kiểm tra log/QR/phân công/thu hồi quyền và phục hồi khi worker khởi động lại trước activation.
+
+## Giai đoạn tiếp theo
+[Phase 6A — Chuẩn bị lịch chiếu và bộ chọn rạp](MULTI_BRANCH_SCHEDULE_PREPARATION.md).
