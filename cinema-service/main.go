@@ -232,7 +232,7 @@ func(s *server)routes()http.Handler{
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}",s.wrap(false,s.workspace("",workspaceDetail)))
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}/preparation",s.wrap(false,s.workspace("",preparationDetail)))
  mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/preparation",s.wrap(false,s.workspace("prepare",prepareWorkspace)))
- mux.HandleFunc("DELETE /api/v1/admin/cinemas/workspaces/{branch}/preparation",s.wrap(false,s.workspace("prepare",reopenWorkspace)))
+ mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/preparation/reopen",s.wrap(false,s.workspace("prepare",reopenWorkspace)))
  mux.HandleFunc("POST /api/v1/admin/cinemas/workspaces/{branch}/rooms",s.wrap(false,s.workspace("rooms",createSetupRoom)))
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}/rooms/{room}/seats",s.wrap(false,s.workspace("",workspaceSeats)))
  mux.HandleFunc("PATCH /api/v1/admin/cinemas/workspaces/{branch}/rooms/{room}/seats/{seat}",s.wrap(false,s.workspace("rooms",updateSetupSeat)))
