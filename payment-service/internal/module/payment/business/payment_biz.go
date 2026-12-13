@@ -32,6 +32,7 @@ var (
  ErrPaymentInvalid = errors.New("Đơn hoặc số tiền thanh toán không hợp lệ")
  ErrPaymentReview = errors.New("Giao dịch cần đối soát thủ công")
  ErrCryptoDisabled = errors.New("Tạm dừng thanh toán crypto; vui lòng chọn VND")
+ ErrPaymentConfig = errors.New("Chưa cấu hình tài khoản nhận chuyển khoản")
 )
 
 type paymentBiz struct {
@@ -166,8 +167,10 @@ func(b *paymentBiz)recordReview(ctx context.Context,reference,bookingID string,a
 }
 func(b *paymentBiz)ProcessSePayWebhook(ctx context.Context,w *entity.SePayWebhook)error{
  if w==nil||w.Id<=0||!strings.EqualFold(strings.TrimSpace(w.TransferType),"in")||!validAmount(w.TransferAmount,w.TransferAmount){return ErrPaymentInvalid}
- // When configured, refuse a callback for a different receiving account.
- if account:=strings.TrimSpace(os.Getenv("SEPAY_RECEIVER_ACCOUNT"));account!=""&&strings.TrimSpace(w.AccountNumber)!=account{return ErrPaymentInvalid}
+ // Do not settle incoming money against an unconfigured receiving account.
+ account:=strings.TrimSpace(os.Getenv("SEPAY_RECEIVER_ACCOUNT"))
+ if account==""{return ErrPaymentConfig}
+ if strings.TrimSpace(w.AccountNumber)!=account{return ErrPaymentInvalid}
  reference:=fmt.Sprintf("%d",w.Id)
  bookingRef:=b.extractUUIDNoHyphens(w.Content,w.Description)
  if bookingRef==""{return b.recordReview(ctx,reference,"",w.TransferAmount,"MISSING_BOOKING_REFERENCE")}
