@@ -13,27 +13,28 @@ const row=(label,value)=>'<div class="row"><span>'+esc(label)+'</span><strong>'+
 const header=title=>'<header><h1>HQ CINEMA</h1><h2>'+esc(title)+'</h2></header>'
 const qr=(id,label)=>'<div class="qr">'+qrSvg(id)+'<p>'+esc(label)+'</p><code>'+esc(id)+'</code></div>'
 const movieSlip=(ticket,summary)=>'<section class="slip">'+header('VÉ XEM PHIM')+
- row('Phim',ticket.movie_title||'N/A')+row('Suất chiếu',showtimeText(summary))+row('Phòng',summary.room_number)+
+ row('Chi nhánh',summary.branch_code+' – '+summary.branch_name)+row('Địa chỉ',summary.branch_address)+row('Phim',ticket.movie_title||'N/A')+row('Suất chiếu',showtimeText(summary))+row('Phòng',summary.room_number)+
  row('Ghế',(ticket.seat_row||'')+(ticket.seat_number||''))+row('Loại ghế',ticket.seat_type||'')+
  (summary.seat_prices?.[ticket.seat_id]!=null?row('Giá ghế',money(summary.seat_prices[ticket.seat_id])):'')+
  row('Mã đặt vé',summary.booking_id)+qr(ticket.id,'Mã vé vào rạp')+
  '<footer>Vui lòng xuất trình tại cửa soát vé. Mỗi mã vé chỉ sử dụng một lần.</footer></section>'
 const foodSlip=summary=>'<section class="slip">'+header('PHIẾU NHẬN BỎNG NƯỚC')+
- row('Mã đặt vé',summary.booking_id)+
+ row('Chi nhánh',summary.branch_code+' – '+summary.branch_name)+row('Địa chỉ',summary.branch_address)+row('Mã đặt vé',summary.booking_id)+
  (summary.order.items||[]).map(i=>row(i.quantity+' × '+i.name,money(i.quantity*i.unit_price))).join('')+
  row('Tổng tiền bỏng nước',money(summary.order.total))+
  '<p class="paid">ĐÃ THANH TOÁN – KHÔNG THU TIỀN LẦN NỮA</p>'+
  qr(summary.order.pickup_code,'Mã nhận hàng')+
  '<footer>Xuất trình tại quầy bỏng nước. Chỉ nhận hàng một lần. Bản in lại dùng cùng mã.</footer></section>'
 
-export async function printTickets(tickets,bookingId,mode='ALL',paper='80mm'){
- if(!bookingId||!['ALL','MOVIE','CONCESSION'].includes(mode))throw new Error('Thiếu thông tin in')
+export async function printTickets(tickets,bookingId,mode='ALL',paper='80mm',branchId=tickets[0]?.branch_id){
+ if(!bookingId||!branchId||!['ALL','MOVIE','CONCESSION'].includes(mode))throw new Error('Thiếu thông tin in')
  if(!['80mm','A4'].includes(paper))throw new Error('Khổ giấy không hợp lệ')
  const movies=mode!=='CONCESSION'
- if(movies&&(!tickets.length||tickets.some(t=>t.booking_id!==bookingId)))throw new Error('Danh sách vé không hợp lệ')
+ if(movies&&(!tickets.length||tickets.some(t=>t.booking_id!==bookingId||t.branch_id!==branchId)))throw new Error('Danh sách vé không hợp lệ')
  // Verify and record the request server-side immediately before opening print dialog.
  // No silent fallback to a movie-only print when food loading fails.
- const summary=await concessionService.logPrint(bookingId,movies?tickets.map(t=>t.id):[],mode)
+ const summary=await concessionService.logPrint(bookingId,movies?tickets.map(t=>t.id):[],mode,branchId)
+ if(summary.branch_id!==branchId||summary.booking_id!==bookingId)throw new Error('Thông tin chi nhánh không khớp')
  const slips=movies?tickets.map(t=>movieSlip(t,summary)):[]
  if(mode!=='MOVIE'){
   if(!canPrintFood(summary))throw new Error('Phiếu bỏng nước không còn đủ điều kiện in')
@@ -68,7 +69,7 @@ export async function printTickets(tickets,bookingId,mode='ALL',paper='80mm'){
 // Compatibility for existing single-ticket callers; explicitly choose the
 // safe combined mode only when a verified, claimable food order exists.
 export async function printTicket(ticket,_order=null,bookingId=ticket.booking_id){
- const summary=await concessionService.staffBooking(bookingId)
+ const summary=await concessionService.staffBooking(bookingId,ticket.branch_id)
  if(summary.order?.total>0&&!canPrintFood(summary)&&summary.order.status!=='COLLECTED'&&summary.order.status!=='CANCELLED')throw new Error('Phiếu bỏng nước chưa sẵn sàng, vui lòng kiểm tra lại')
  return printTickets([ticket],bookingId,canPrintFood(summary)?'ALL':'MOVIE','80mm')
 }
