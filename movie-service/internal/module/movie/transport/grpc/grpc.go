@@ -15,6 +15,7 @@ import (
 type ShowtimeBusiness interface {
 	GetShowtimeById(ctx context.Context, id string) (*entity.Showtime, error)
  GetSellableShowtime(ctx context.Context,id string)(*entity.Showtime,error)
+ GetClaimedSeatIDs(ctx context.Context,showtimeID string,ids []string)(map[string]bool,error)
 	GetShowtimesByIds(ctx context.Context, ids []string) ([]*entity.Showtime, error)
 }
 
@@ -131,6 +132,8 @@ func (s *MovieServiceServer) GetSeatsWithPrice(ctx context.Context, req *pb.GetS
 		}, nil
 	}
 
+ claimed,err:=s.showtimeBiz.GetClaimedSeatIDs(ctx,req.ShowtimeId,req.SeatIds)
+ if err!=nil{return &pb.GetSeatsWithPriceResponse{Success:false,Message:"Failed to read seat availability"},nil}
 	var seatPriceData []*pb.SeatPriceData
 	var totalAmount float64
 
@@ -146,7 +149,7 @@ func (s *MovieServiceServer) GetSeatsWithPrice(ctx context.Context, req *pb.GetS
 			SeatNumber: seat.SeatNumber,
 			SeatType:   string(seat.SeatType),
 			Price:      price,
-			Available:  seat.Status == seatEntity.SeatStatusAvailable,
+			Available:  seat.Status == seatEntity.SeatStatusAvailable && !claimed[seat.Id],
 		})
 	}
 
