@@ -61,3 +61,6 @@ For confirmed new checkout, seats=tickets, amount=total_amount, payment COMPLETE
 
 ### Optional integration tests
 Only against a disposable migrated/seeded DB without running workers/real payment traffic. BOOKING_TEST_DSN enables TestConcurrentSeatClaimsWithDB, PAYMENT_TEST_DSN enables TestPaymentReplayWithDB. They create and clean isolated fixtures; do not point to cinema_app in the active environment. The tests and SQL smoke are supplied, not executed in ChatGPT. No compiler, DB integration or live Docker results claimed. Phase 7A is code-ready for local validation, not production-ready or proof that multi-active sales work.
+
+## Phase 7B
+[Branch-aware public sales reads and RPC scope](MULTI_BRANCH_SALES_READS.md).
