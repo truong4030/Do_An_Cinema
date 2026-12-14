@@ -48,10 +48,13 @@ type draftShowtime struct {
  EndTime time.Time `json:"end_time"`
  Format string `json:"format"`
  BasePrice int64 `json:"base_price"`
+ Status string `json:"status"`
 }
 type workspaceData struct {
  Branch branchRecord `json:"branch"`
  Access workspaceAccess `json:"access"`
+ Operational bool `json:"operational"`
+ CanActivate bool `json:"can_activate"`
  Rooms []existingRoom `json:"rooms"`
  Plans []roomPlan `json:"room_plans"`
  Movies []draftMovie `json:"movies"`
@@ -109,7 +112,16 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
    a,err:=loadAccess(ctx,tx,userID);if err!=nil{return err}
    if err:=requireMember(ctx,tx,userID,id,a);err!=nil{return err}
    if writeAccess!=""{
-    if id==legacyID||b.Status!="DRAFT"{return fail(409,"Chỉ thiết lập phòng và lịch nháp tại chi nhánh đang chuẩn bị. HQ001 sử dụng các chức năng hiện hữu.")}
+    operational:=writeAccess=="live_rooms"||writeAccess=="live_showtimes"
+    if writeAccess=="activate"{
+     if a.Role!="admin"{return fail(403,"Chỉ Admin được kích hoạt")}
+    }else if operational{
+     if id==legacyID{return fail(409,"HQ001 sử dụng chức năng quản lý hiện hữu")}
+     var promoted bool
+     if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL)",id).Scan(ctx,&promoted);err!=nil{return err}
+     if !promoted{return fail(409,"Cần chuyển dữ liệu vận hành trước")}
+    }else if id==legacyID||(b.Status!="DRAFT"&&writeAccess!="inventory"){return fail(409,"Chỉ thiết lập cấu hình tại chi nhánh đang chuẩn bị")}
+    if (writeAccess=="live_rooms"&&!a.ManageRooms)||(writeAccess=="live_showtimes"&&!a.ManageShowtimes){return fail(403,"Không có quyền quản lý vận hành")}
     if (writeAccess=="rooms"&&!a.ManageRooms)||(writeAccess=="showtimes"&&!a.ManageShowtimes)||(writeAccess=="inventory"&&!a.ManageInventory)||(writeAccess=="prepare"&&a.Role!="admin"){return fail(403,"Không có quyền thực hiện chức năng này")}
     if writeAccess=="rooms"||writeAccess=="showtimes"{if err:=requireUnsealed(ctx,tx,id);err!=nil{return err}}
    }
@@ -118,7 +130,7 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
  }
 }
 func workspaceDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){
- d:=workspaceData{Branch:b,Access:a,Rooms:[]existingRoom{},Plans:[]roomPlan{},Movies:[]draftMovie{},Showtimes:[]draftShowtime{}}
+ d:=workspaceData{Branch:b,Access:a,CanActivate:a.Role=="admin"&&b.Status=="DRAFT",Rooms:[]existingRoom{},Plans:[]roomPlan{},Movies:[]draftMovie{},Showtimes:[]draftShowtime{}}
  if b.ID==legacyID{
   err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,r.status,(SELECT count(*) FROM seats s WHERE s.room_id=r.id) AS actual_seats FROM rooms r JOIN cinema_room_branches m ON m.room_id=r.id WHERE m.branch_id=? ORDER BY r.room_number",b.ID).Scan(ctx,&d.Rooms)
   return d,err
@@ -126,8 +138,10 @@ func workspaceDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
  var promoted bool
  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL)",b.ID).Scan(ctx,&promoted);err!=nil{return nil,err}
  if promoted{
+  d.Operational=true
+  if err:=tx.NewRaw("SELECT id,title,duration,status FROM movies WHERE status IN ('SHOWING','UPCOMING') AND duration BETWEEN 1 AND 600 ORDER BY title,id").Scan(ctx,&d.Movies);err!=nil{return nil,err}
   if err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,r.status,(SELECT count(*) FROM seats s WHERE s.room_id=r.id) AS actual_seats FROM rooms r WHERE r.branch_id=? ORDER BY r.room_number",b.ID).Scan(ctx,&d.Rooms);err!=nil{return nil,err}
-  if err:=tx.NewRaw("SELECT st.id,st.room_id,r.room_number,st.movie_id,m.title AS movie_title,st.start_time,st.end_time,st.format,st.base_price::bigint AS base_price FROM showtimes st JOIN rooms r ON r.id=st.room_id JOIN movies m ON m.id=st.movie_id WHERE r.branch_id=? ORDER BY st.start_time,st.id",b.ID).Scan(ctx,&d.Showtimes);err!=nil{return nil,err}
+  if err:=tx.NewRaw("SELECT st.id,st.room_id,r.room_number,st.movie_id,m.title AS movie_title,st.start_time,st.end_time,st.format,st.base_price::bigint AS base_price,st.status FROM showtimes st JOIN rooms r ON r.id=st.room_id JOIN movies m ON m.id=st.movie_id WHERE r.branch_id=? ORDER BY st.start_time,st.id",b.ID).Scan(ctx,&d.Showtimes);err!=nil{return nil,err}
   return d,nil
  }
  if err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,'READY' AS status,(SELECT count(*) FROM cinema_setup_seats s WHERE s.branch_id=r.branch_id AND s.room_id=r.id) AS actual_seats FROM cinema_setup_rooms r WHERE r.branch_id=? ORDER BY r.room_number",b.ID).Scan(ctx,&d.Rooms);err!=nil{return nil,err}
