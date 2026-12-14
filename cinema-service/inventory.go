@@ -78,6 +78,12 @@ func saveInventory(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcces
  if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
  exists:=err==nil
  if old.Revision!=in.Revision{return nil,fail(409,"Dữ liệu đã thay đổi. Tải lại kho trước khi điều chỉnh.")}
+ // Preserve room for stock that can be released from reserved orders.
+ if b.Status=="ACTIVE"{
+  var held int64
+  if err:=tx.NewRaw("SELECT coalesce(sum(i.quantity),0)::bigint FROM concession_order_items i JOIN concession_orders o ON o.booking_id=i.booking_id JOIN cinema_booking_branches x ON x.booking_id=o.booking_id WHERE x.branch_id=? AND i.product_id=? AND o.status IN ('RESERVED','PAID')",b.ID,productID).Scan(ctx,&held);err!=nil{return nil,err}
+  if int64(in.Stock)+held>1000000{return nil,fail(409,"Tồn kho cộng hàng đang giữ vượt giới hạn")}
+ }
  if exists&&old.Price==in.Price&&old.Stock==in.Stock&&old.Enabled==in.Enabled{
   return inventoryProduct{ID:productID,Name:name,Category:category,Price:old.Price,Stock:old.Stock,Enabled:old.Enabled,Revision:old.Revision,Configured:true},nil
  }
