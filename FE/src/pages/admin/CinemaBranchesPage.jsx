@@ -59,7 +59,7 @@ export default function CinemaBranchesPage(){
  }
  return <AdminLayout><div className="space-y-5 text-gray-900">
   <header className="bg-white border rounded-xl p-5"><h1 className="text-2xl font-bold">Quản lý chi nhánh</h1><p className="text-gray-600 mt-1">Thiết lập thông tin, kế hoạch phòng và nhân sự của chuỗi HQ Cinema.</p></header>
-  <p className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4"><b>Giai đoạn thiết lập:</b> HQ001 là rạp duy nhất đang mở bán. Các rạp mới có không gian thiết lập phòng, ghế và lịch nháp riêng, chưa mở bán. Phân công cấp phạm vi truy cập không gian chi nhánh theo quyền RBAC hiện có.</p>
+  <p className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4"><b>Quản lý vận hành:</b> Rạp ACTIVE được mở bán. Rạp DRAFT cần hoàn thành cấu hình, chuyển dữ liệu và kiểm tra kích hoạt trong không gian chi nhánh. Phân công cấp phạm vi truy cập không gian chi nhánh theo quyền RBAC hiện có.</p>
   {error&&<p role="alert" className="bg-red-50 text-red-700 p-3 rounded">{error}</p>}
   {notice&&<p role="status" className="bg-green-50 text-green-800 p-3 rounded">{notice}</p>}
   <section className="grid md:grid-cols-2 xl:grid-cols-4 gap-3">{branches.map(b=><button type="button" key={b.id} disabled={busy} onClick={()=>choose(b.id)} className={'bg-white border-2 rounded-xl p-4 text-left '+(selected===b.id?'border-blue-600':'border-gray-200')}><p className="text-xs text-gray-500">{b.code}</p><b>{b.name}</b><p className={b.status==='ACTIVE'?'text-green-700':'text-amber-700'}>{b.status==='ACTIVE'?'Đang hoạt động':'Đang chuẩn bị'}</p><p className="text-sm text-gray-600">{b.city||'Chưa cập nhật thành phố'}</p></button>)}</section>
@@ -78,7 +78,7 @@ export default function CinemaBranchesPage(){
     <button className={button} disabled={busy||!preview.length}>Lưu phòng dự kiến</button></form>
    </>}
   </section>}
-  {detail&&<section className="bg-white border rounded-xl p-5"><h2 className="font-bold text-lg mb-3">{draft?'Phân công nhân viên thiết lập':'Nhân viên hệ thống hiện tại'}</h2><p className="text-sm text-gray-600 mb-3">{draft?'Chọn nhân viên đang hoạt động. Phân công có hiệu lực trong không gian thiết lập kết hợp quyền seat_manage hoặc showtime_manage; chưa thay đổi quyền bán hàng HQ001.':'Phân công HQ001 cho các nghiệp vụ đã kiểm tra phạm vi chi nhánh (voucher, bỏng nước, in phiếu). Các nghiệp vụ cũ còn dùng RBAC hiện hữu.'}</p>
+  {detail&&<section className="bg-white border rounded-xl p-5"><h2 className="font-bold text-lg mb-3">{draft?'Phân công nhân viên thiết lập':'Nhân viên chi nhánh'}</h2><p className="text-sm text-gray-600 mb-3">{draft?'Chọn nhân viên đang hoạt động. Phân công có hiệu lực trong không gian thiết lập kết hợp quyền seat_manage hoặc showtime_manage; chưa thay đổi quyền bán hàng HQ001.':'Phân công nhân viên tại rạp đã chọn. Quyền nghiệp vụ vẫn được kiểm tra bằng RBAC kết hợp phạm vi chi nhánh.'}</p>
    <div className="divide-y">{detail.staff.map(u=><label className="flex items-center gap-3 py-2" key={u.id}><input type="checkbox" checked={u.assigned} disabled={busy||(!u.assigned&&String(u.status).toUpperCase()!=='ACTIVE')} onChange={e=>mutate(()=>cinemaService.assign(selected,u.id,e.target.checked),'Đã lưu phân công chi nhánh.')}/><span>{u.name} · {roles[u.role]||u.role}{String(u.status).toUpperCase()!=='ACTIVE'?' (Không hoạt động)':''}</span></label>)}{!detail.staff.length&&<p>Chưa có tài khoản nhân viên.</p>}</div></section>}
  </div></AdminLayout>
 }
