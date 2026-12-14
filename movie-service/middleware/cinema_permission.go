@@ -35,6 +35,11 @@ func RequireCinemaPermission(db *bun.DB,permission string) gin.HandlerFunc {
    err=db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code=?)",id,permission).Scan(c.Request.Context(),&allowed)
    if err!=nil{abort(503,"Không thể kiểm tra quyền");return}
    if !allowed{abort(403,"Không có quyền thực hiện");return}
+   // Legacy mutation APIs exclusively manage HQ001 physical assets.
+   // An employee assigned only to a new cinema must not modify HQ001.
+   err=db.NewRaw("SELECT EXISTS(SELECT 1 FROM staff_branch_assignments WHERE user_id=? AND branch_id='00000000-0000-4000-8000-000000000001')",id).Scan(c.Request.Context(),&allowed)
+   if err!=nil{abort(503,"Không thể kiểm tra phân công");return}
+   if !allowed{abort(403,"Bạn không được phân công tại HQ001");return}
   }
   c.Next()
  }
