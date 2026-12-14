@@ -160,64 +160,32 @@ func (h *BookingHandler) GetBookingByID(c echo.Context) error {
 	return response.SuccessWithMessage(c, "Booking fetched successfully", booking)
 }
 
-func canAccessTickets(c echo.Context) bool {
-	role, _ := c.Get("userRole").(string)
-	if role == "admin" { return true }
-	if role != "ticket_staff" && role != "manager_staff" { return false }
-	permissions, _ := c.Get("userPermissions").([]string)
-	for _, p := range permissions {
-		if p == "ticket_view" || p == "ticket_issue" { return true }
-	}
-	return false
-}
-
 func (h *BookingHandler) SearchTickets(c echo.Context) error {
-	if !canAccessTickets(c) { return response.Forbidden(c, "Không có quyền tra cứu vé") }
-	bookingService, err := do.Invoke[*services.BookingService](h.container)
-	if err != nil {
-		return response.InternalServerError(c, "Failed to get booking service")
-	}
-
-	var query struct {
-		BookingId  string `query:"booking_id"`
-		ShowtimeId string `query:"showtime_id"`
-		TicketId string `query:"ticket_id"`
-	}
-	if err := c.Bind(&query); err != nil {
-		return response.BadRequest(c, fmt.Sprintf("Invalid query parameters: %s", err.Error()))
-	}
-
-	tickets, err := bookingService.SearchTickets(c.Request().Context(), query.BookingId, query.ShowtimeId, query.TicketId)
-	if err != nil {
-		fmt.Printf("ERROR SearchTickets: %v\n", err)
-		return response.ErrorWithMessage(c, fmt.Sprintf("Failed to search tickets: %s", err.Error()))
-	}
-
-	return response.SuccessWithMessage(c, "Tickets fetched successfully", map[string]interface{}{
-		"tickets": tickets,
-	})
+ uid,_:=c.Get("user_id").(string)
+ if uid==""{return response.Unauthorized(c,"Vui lòng đăng nhập")}
+ svc,err:=do.Invoke[*services.BookingService](h.container)
+ if err!=nil{return response.InternalServerError(c,"Failed to get booking service")}
+ rows,err:=svc.SearchTickets(c.Request().Context(),uid,c.QueryParam("branch_id"),c.QueryParam("booking_id"),c.QueryParam("showtime_id"),c.QueryParam("ticket_id"))
+ if err!=nil{
+  if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+  if errors.Is(err,services.ErrInvalidBookingData){return response.BadRequest(c,"Chọn chi nhánh và đúng một mã tra cứu hợp lệ")}
+  return response.ErrorWithMessage(c,"Không thể tra cứu vé")
+ }
+ c.Response().Header().Set("Cache-Control","no-store")
+ return response.SuccessWithMessage(c,"Tickets fetched successfully",map[string]interface{}{"tickets":rows})
 }
-
 func (h *BookingHandler) MarkTicketAsUsed(c echo.Context) error {
-	if !canAccessTickets(c) { return response.Forbidden(c, "Không có quyền soát vé") }
-	bookingService, err := do.Invoke[*services.BookingService](h.container)
-	if err != nil {
-		return response.InternalServerError(c, "Failed to get booking service")
-	}
-
-	ticketId := c.Param("id")
-	if ticketId == "" {
-		return response.BadRequest(c, "Ticket ID is required")
-	}
-
-	err = bookingService.MarkTicketAsUsed(c.Request().Context(), ticketId)
-	if err != nil {
-		if errors.Is(err, services.ErrTicketNotFound) {
-			return response.NotFound(c, services.ErrTicketNotFound)
-		}
-		if errors.Is(err, datastore.ErrTicketAlreadyUsed) { return c.JSON(409, map[string]any{"code":409,"message":err.Error()}) }
-		return response.ErrorWithMessage(c, fmt.Sprintf("Failed to mark ticket as used: %s", err.Error()))
-	}
-
-	return response.SuccessWithMessage(c, "Ticket marked as used successfully", nil)
+ uid,_:=c.Get("user_id").(string)
+ if uid==""{return response.Unauthorized(c,"Vui lòng đăng nhập")}
+ svc,err:=do.Invoke[*services.BookingService](h.container)
+ if err!=nil{return response.InternalServerError(c,"Failed to get booking service")}
+ err=svc.MarkTicketAsUsed(c.Request().Context(),uid,c.QueryParam("branch_id"),c.Param("id"))
+ if err!=nil{
+  if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+  if errors.Is(err,services.ErrInvalidBookingData){return response.BadRequest(c,"Mã vé hoặc chi nhánh không hợp lệ")}
+  if errors.Is(err,services.ErrTicketNotFound){return response.NotFound(c,services.ErrTicketNotFound)}
+  if errors.Is(err,datastore.ErrTicketAlreadyUsed){return c.JSON(409,map[string]any{"code":409,"message":err.Error()})}
+  return response.ErrorWithMessage(c,"Không thể xác nhận sử dụng vé")
+ }
+ return response.SuccessWithMessage(c,"Ticket marked as used successfully",nil)
 }
