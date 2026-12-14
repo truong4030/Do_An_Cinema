@@ -157,7 +157,7 @@ func(s *server)readOrder(_ http.ResponseWriter,r *http.Request,a actor)(any,erro
  o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if err!=nil{return nil,err}
  var paid bool
  if claimable(o.Status)&&b.Status=="CONFIRMED"{
-  if err=s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount>=b.total_amount)",r.PathValue("id")).Scan(r.Context(),&paid);err!=nil{return nil,err}
+  if err=s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=? AND p.status='COMPLETED' AND p.amount=b.total_amount)",r.PathValue("id")).Scan(r.Context(),&paid);err!=nil{return nil,err}
  }
  if !paid{o.PickupCode=""};return o,nil
 }
@@ -233,8 +233,8 @@ func(s *server)reconcile(ctx context.Context)error{
  })
 }
 func(s *server)orders(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
- branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
- rows:=[]order{};err=s.db.NewRaw("SELECT o.booking_id,o.pickup_code,o.status,o.total FROM concession_orders o JOIN cinema_booking_branches cb ON cb.booking_id=o.booking_id WHERE o.total>0 AND cb.branch_id=? ORDER BY o.created_at DESC LIMIT 200",branchID).Scan(r.Context(),&rows)
+ branchID,err:=explicitFulfillmentBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
+ rows:=[]order{};err=s.db.NewRaw("SELECT o.booking_id,o.pickup_code,o.status,o.total FROM concession_orders o JOIN cinema_booking_branches cb ON cb.booking_id=o.booking_id WHERE o.total>0 AND cb.branch_id=? AND EXISTS(SELECT 1 FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.id=o.booking_id AND b.status='CONFIRMED' AND p.status='COMPLETED' AND p.amount=b.total_amount) ORDER BY o.created_at DESC LIMIT 200",branchID).Scan(r.Context(),&rows)
  if err!=nil{return nil,err};for i:=range rows{v,err:=getOrder(r.Context(),s.db,rows[i].BookingID);if err!=nil{return nil,err};rows[i]=v};return rows,nil
 }
 func(s *server)fulfill(w http.ResponseWriter,r *http.Request,a actor)(any,error){
@@ -244,7 +244,7 @@ func(s *server)fulfill(w http.ResponseWriter,r *http.Request,a actor)(any,error)
  req.Code=strings.ToLower(strings.TrimSpace(req.Code))
  if prev==""||!validID(req.Code){return nil,fail(400,"Trạng thái hoặc mã không hợp lệ")}
  err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
-  branchID,err:=staffBranch(ctx,tx,r,a);if err!=nil{return err}
+  branchID,err:=explicitFulfillmentBranch(ctx,tx,r,a);if err!=nil{return err}
   var id string
   if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN concession_orders o ON o.booking_id=b.id JOIN cinema_booking_branches cb ON cb.booking_id=b.id WHERE o.pickup_code=? AND cb.branch_id=? FOR UPDATE OF b",req.Code,branchID).Scan(ctx,&id);err!=nil{return err}
   res,err:=tx.ExecContext(ctx,"UPDATE concession_orders o SET status=?,updated_at=now() WHERE o.booking_id=? AND o.status=? AND o.total>0 AND EXISTS(SELECT 1 FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.id=o.booking_id AND b.status='CONFIRMED' AND p.status='COMPLETED' AND p.amount>=b.total_amount)",req.Status,id,prev)
@@ -276,6 +276,7 @@ func main(){
  mux.HandleFunc("POST /api/v1/admin/concessions/products",s.handle("concession_manage",s.saveProduct))
  mux.HandleFunc("PUT /api/v1/admin/concessions/products/{id}",s.handle("concession_manage",s.saveProduct))
  mux.HandleFunc("POST /api/v1/admin/concessions/products/{id}/stock",s.handle("concession_manage",s.adjust))
+ mux.HandleFunc("GET /api/v1/admin/concessions/fulfillment/branches",s.handle("concession_fulfill",s.fulfillmentBranches))
  mux.HandleFunc("GET /api/v1/admin/concessions/orders",s.handle("concession_fulfill",s.orders))
  mux.HandleFunc("POST /api/v1/admin/concessions/fulfill",s.handle("concession_fulfill",s.fulfill))
  mux.HandleFunc("GET /api/v1/admin/concessions/report",s.handle("concession_manage",s.report))
