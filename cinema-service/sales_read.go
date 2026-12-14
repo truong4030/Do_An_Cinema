@@ -124,19 +124,28 @@ func classifySaleSeats(scope saleScope,seats []saleSeat,now time.Time)saleAvaila
  }
  return out
 }
-func(s *server)saleShowtime(_ http.ResponseWriter,r *http.Request)(any,error){
- id,branch,err:=saleRequest(r);if err!=nil{return nil,err}
+func loadSaleDetail(ctx context.Context,tx bun.Tx,id,branch string)(saleDetail,error){
  d:=saleDetail{}
- err=s.db.RunInTx(r.Context(),&sql.TxOptions{ReadOnly:true,Isolation:sql.LevelRepeatableRead},func(ctx context.Context,tx bun.Tx)error{
-  scope,err:=loadSaleScope(ctx,tx,id,branch);if err!=nil{return err}
+  scope,err:=loadSaleScope(ctx,tx,id,branch);if err!=nil{return d,err}
   d.saleScope=scope
   if err=tx.NewRaw(`SELECT id,title,coalesce(description,'') AS description,duration,
  coalesce(director,'') AS director,coalesce("cast",'') AS "cast",coalesce(poster_url,'') AS poster_url,
- coalesce((SELECT string_agg(g.name,', ' ORDER BY g.name) FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=movies.id),'') AS genre FROM movies WHERE id=?`,scope.MovieID).Scan(ctx,&d.Movie);err!=nil{return err}
-  if err=tx.NewRaw("SELECT id,branch_id,room_number,room_type,capacity,status FROM rooms WHERE id=? AND branch_id=?",scope.RoomID,scope.BranchID).Scan(ctx,&d.Room);err!=nil{return err}
-  d.Seats,err=loadSaleSeats(ctx,tx,scope);if err!=nil{return err}
+ coalesce((SELECT string_agg(g.name,', ' ORDER BY g.name) FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=movies.id),'') AS genre FROM movies WHERE id=?`,scope.MovieID).Scan(ctx,&d.Movie);err!=nil{return d,err}
+  if err=tx.NewRaw("SELECT id,branch_id,room_number,room_type,capacity,status FROM rooms WHERE id=? AND branch_id=?",scope.RoomID,scope.BranchID).Scan(ctx,&d.Room);err!=nil{return d,err}
+  d.Seats,err=loadSaleSeats(ctx,tx,scope);if err!=nil{return d,err}
   d.Availability=classifySaleSeats(scope,d.Seats,time.Now().UTC())
-  return nil
+  return d,nil
+}
+func loadSaleAvailability(ctx context.Context,tx bun.Tx,scope saleScope)(saleAvailability,error){
+ seats,err:=loadSaleSeats(ctx,tx,scope);if err!=nil{return saleAvailability{},err}
+ return classifySaleSeats(scope,seats,time.Now().UTC()),nil
+}
+func(s *server)saleShowtime(_ http.ResponseWriter,r *http.Request)(any,error){
+ id,branch,err:=saleRequest(r);if err!=nil{return nil,err}
+ var d saleDetail
+ err=s.db.RunInTx(r.Context(),&sql.TxOptions{ReadOnly:true,Isolation:sql.LevelRepeatableRead},func(ctx context.Context,tx bun.Tx)error{
+  var err error
+  d,err=loadSaleDetail(ctx,tx,id,branch);return err
  })
  return d,err
 }
