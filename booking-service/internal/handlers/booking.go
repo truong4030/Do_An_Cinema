@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"booking-service/internal/datastore"
 	"errors"
 	"fmt"
 	"strings"
@@ -179,13 +178,24 @@ func (h *BookingHandler) MarkTicketAsUsed(c echo.Context) error {
  if uid==""{return response.Unauthorized(c,"Vui lòng đăng nhập")}
  svc,err:=do.Invoke[*services.BookingService](h.container)
  if err!=nil{return response.InternalServerError(c,"Failed to get booking service")}
- err=svc.MarkTicketAsUsed(c.Request().Context(),uid,c.QueryParam("branch_id"),c.Param("id"))
+ source:=c.QueryParam("source");if source==""{source="MANUAL"}
+ result,err:=svc.MarkTicketAsUsed(c.Request().Context(),uid,c.QueryParam("branch_id"),c.Param("id"),source)
  if err!=nil{
   if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
-  if errors.Is(err,services.ErrInvalidBookingData){return response.BadRequest(c,"Mã vé hoặc chi nhánh không hợp lệ")}
-  if errors.Is(err,services.ErrTicketNotFound){return response.NotFound(c,services.ErrTicketNotFound)}
-  if errors.Is(err,datastore.ErrTicketAlreadyUsed){return c.JSON(409,map[string]any{"code":409,"message":err.Error()})}
-  return response.ErrorWithMessage(c,"Không thể xác nhận sử dụng vé")
+  if errors.Is(err,services.ErrInvalidBookingData){return response.BadRequest(c,"Mã vé, chi nhánh hoặc nguồn quét không hợp lệ")}
+  return response.ErrorWithMessage(c,"Không thể xác nhận sử dụng vé; hãy kiểm tra lại trạng thái trước khi thử lại")
  }
- return response.SuccessWithMessage(c,"Ticket marked as used successfully",nil)
+ c.Response().Header().Set("Cache-Control","no-store")
+ status,message:=409,"Vé không đủ điều kiện vào rạp"
+ switch result.Outcome{
+ case "ACCEPTED":status,message=200,"Vé hợp lệ, đã xác nhận vào rạp"
+ case "NOT_FOUND":status,message=404,"Không tìm thấy vé tại chi nhánh đã chọn"
+ case "ALREADY_USED":message="Vé đã sử dụng"
+ case "UNPAID":message="Đơn chưa thanh toán hợp lệ"
+ case "SHOWTIME_CLOSED":message="Phòng hoặc suất chiếu không hoạt động"
+ case "TOO_EARLY":message="Chưa đến thời gian vào rạp (30 phút trước giờ chiếu)"
+ case "TOO_LATE":message="Suất chiếu đã kết thúc"
+ case "INVALID_TICKET":message="Vé hoặc ghế không hợp lệ"
+ }
+ return c.JSON(status,map[string]any{"code":status,"message":message,"data":result})
 }
