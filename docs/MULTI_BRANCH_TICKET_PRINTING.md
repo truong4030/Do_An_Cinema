@@ -55,3 +55,6 @@ docker compose exec -T postgres psql -U postgres -d cinema_app -P pager=off -c "
 
 ## Next
 Complete Phase 8C QR validation and admission rules (including audit and concurrent scanner tests), then Phase 8D operational management, safe activation and full two-branch acceptance before any new branch opens. Analytics and chatbot scope follow. Ticket printing has no separate printer service or new schema.
+
+## Phase 8C
+[QR admission and audit policy](MULTI_BRANCH_QR_ADMISSION.md).
