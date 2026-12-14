@@ -75,8 +75,8 @@ func loadAccess(ctx context.Context,tx bun.Tx,userID string)(workspaceAccess,err
  return a,nil
 }
 func requireMember(ctx context.Context,tx bun.Tx,userID,branchID string,a workspaceAccess)error{
- // HQ001 remains under the legacy RBAC policy; other branches require membership.
- if a.Role=="admin"||branchID==legacyID{return nil}
+ // Require actual branch assignment for every non-admin workspace.
+ if a.Role=="admin"{return nil}
  var yes bool
  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM staff_branch_assignments WHERE user_id=? AND branch_id=?)",userID,branchID).Scan(ctx,&yes);err!=nil{return err}
  if !yes{return fail(403,"Bạn không được phân công tại chi nhánh này")}
@@ -89,7 +89,7 @@ func(s *server)workspaces(_ http.ResponseWriter,r *http.Request)(any,error){
   a,err:=loadAccess(ctx,tx,userID);if err!=nil{return err}
   rows:=[]branchRecord{}
   if a.Role=="admin"{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches ORDER BY code").Scan(ctx,&rows)
-  }else{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches WHERE id=? OR id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?) ORDER BY code",legacyID,userID).Scan(ctx,&rows)}
+  }else{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches WHERE id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?) ORDER BY code",userID).Scan(ctx,&rows)}
   if err!=nil{return err}
   for _,b:=range rows{result=append(result,workspaceBranch{branchRecord:b,workspaceAccess:a})}
   return nil
