@@ -2,10 +2,10 @@ import apiClient from './apiClient'
 const get = async path => (await apiClient.get('/concessions'+path)).data.data
 const admin = '/admin/concessions'
 export const concessionService = {
- staffBooking: async id => (await apiClient.get(admin+'/bookings/'+encodeURIComponent(id))).data.data,
- staffBatch: async ids => (await apiClient.post(admin+'/bookings/batch',{booking_ids:ids})).data.data,
- lookup: async code => (await apiClient.post(admin+'/lookup',{code})).data.data,
- logPrint: async (bookingId,ticketIds,mode) => (await apiClient.post(admin+'/print-log',{booking_id:bookingId,ticket_ids:ticketIds,print_type:mode})).data.data,
+ staffBooking: async (id,branchId) => (await apiClient.get(admin+'/bookings/'+encodeURIComponent(id),{params:{branch_id:branchId}})).data.data,
+ staffBatch: async (ids,branchId) => (await apiClient.post(admin+'/bookings/batch',{booking_ids:ids},{params:{branch_id:branchId}})).data.data,
+ lookup: async (code,branchId) => (await apiClient.post(admin+'/lookup',{code},{params:branchId?{branch_id:branchId}:{}})).data.data,
+ logPrint: async (bookingId,ticketIds,mode,branchId) => (await apiClient.post(admin+'/print-log',{booking_id:bookingId,ticket_ids:ticketIds,print_type:mode},{params:{branch_id:branchId}})).data.data,
  catalog: branchId => get('/catalog'+(branchId?'?branch_id='+encodeURIComponent(branchId):'')),
  bookingCatalog: id => get('/bookings/'+encodeURIComponent(id)+'/catalog'),
  order: id => get('/bookings/'+encodeURIComponent(id)),
