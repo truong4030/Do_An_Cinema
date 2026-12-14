@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"fmt"
+ "math"
 
 	seatEntity "movie-service/internal/module/seat/entity"
 	"movie-service/internal/module/showtime/entity"
@@ -13,6 +14,7 @@ import (
 
 type ShowtimeBusiness interface {
 	GetShowtimeById(ctx context.Context, id string) (*entity.Showtime, error)
+ GetSellableShowtime(ctx context.Context,id string)(*entity.Showtime,error)
 	GetShowtimesByIds(ctx context.Context, ids []string) ([]*entity.Showtime, error)
 }
 
@@ -99,14 +101,14 @@ func (s *MovieServiceServer) GetShowtimes(ctx context.Context, req *pb.GetShowti
 }
 
 func (s *MovieServiceServer) GetSeatsWithPrice(ctx context.Context, req *pb.GetSeatsWithPriceRequest) (*pb.GetSeatsWithPriceResponse, error) {
-	if req.ShowtimeId == "" || len(req.SeatIds) == 0 {
+	if req.ShowtimeId == "" || len(req.SeatIds) == 0 || len(req.SeatIds)>10 {
 		return &pb.GetSeatsWithPriceResponse{
 			Success: false,
 			Message: "showtime_id and seat_ids are required",
 		}, nil
 	}
 
-	showtime, err := s.showtimeBiz.GetShowtimeById(ctx, req.ShowtimeId)
+	showtime, err := s.showtimeBiz.GetSellableShowtime(ctx, req.ShowtimeId)
 	if err != nil {
 		return &pb.GetSeatsWithPriceResponse{
 			Success: false,
@@ -136,7 +138,7 @@ func (s *MovieServiceServer) GetSeatsWithPrice(ctx context.Context, req *pb.GetS
         if seat.RoomId != showtime.RoomId {
             return &pb.GetSeatsWithPriceResponse{Success:false, Message:"Seat does not belong to showtime room"}, nil
         }
-		price := seat.CalculatePrice(showtime.BasePrice)
+		price := math.Round(seat.CalculatePrice(showtime.BasePrice)*100)/100
 		totalAmount += price
 
 		seatPriceData = append(seatPriceData, &pb.SeatPriceData{
