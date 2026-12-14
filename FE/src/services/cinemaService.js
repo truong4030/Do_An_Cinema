@@ -7,6 +7,11 @@ const pos=id=>base+'/pos/'+encodeURIComponent(id)
 const posShowtime=(id,showtime)=>pos(id)+'/showtimes/'+encodeURIComponent(showtime)
 const roomPath=(id,room)=>workspace(id)+'/rooms/'+encodeURIComponent(room)
 export const cinemaService={
+ activation:async id=> (await apiClient.get(workspace(id)+'/activation')).data.data,
+ activate:async(id,code)=> (await apiClient.post(workspace(id)+'/activation',{code})).data.data,
+ createOperationalShowtime:async(id,data)=> (await apiClient.post(workspace(id)+'/operational/showtimes',data)).data.data,
+ cancelOperationalShowtime:async(id,showtime)=> (await apiClient.delete(workspace(id)+'/operational/showtimes/'+encodeURIComponent(showtime))).data.data,
+ operationalSeatStatus:async(id,room,seat,status)=> (await apiClient.patch(workspace(id)+'/operational/rooms/'+encodeURIComponent(room)+'/seats/'+encodeURIComponent(seat),{status})).data.data,
  ticketBranches:async signal=> (await apiClient.get(base+'/tickets/branches',{signal})).data.data,
  ticketShowtimes:async(id,page,signal)=> (await apiClient.get(base+'/tickets/'+encodeURIComponent(id)+'/showtimes',{params:{page},signal})).data.data,
  posBranches:async signal=> (await apiClient.get(base+'/pos/branches',{signal})).data.data,
