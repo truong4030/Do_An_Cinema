@@ -228,6 +228,8 @@ func(s *server)routes()http.Handler{
  mux.HandleFunc("GET /api/v1/cinemas/showtimes",s.wrap(false,s.publicShowtimes))
  mux.HandleFunc("GET /api/v1/cinemas/showtimes/{showtime}/booking",s.wrap(false,s.saleShowtime))
  mux.HandleFunc("GET /api/v1/cinemas/showtimes/{showtime}/availability",s.wrap(false,s.saleSeatAvailability))
+ mux.HandleFunc("GET /api/v1/admin/cinemas/tickets/branches",s.wrap(false,s.ticketBranches))
+ mux.HandleFunc("GET /api/v1/admin/cinemas/tickets/{branch}/showtimes",s.wrap(false,s.ticketShowtimes))
  mux.HandleFunc("GET /api/v1/admin/cinemas/pos/branches",s.wrap(false,s.posBranches))
  mux.HandleFunc("GET /api/v1/admin/cinemas/pos/{branch}/showtimes",s.wrap(false,s.withPOSBranch(posShowtimes)))
  mux.HandleFunc("GET /api/v1/admin/cinemas/pos/{branch}/showtimes/{showtime}/booking",s.wrap(false,s.withPOSBranch(posBookingDetail)))
