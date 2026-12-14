@@ -4,27 +4,29 @@ import TicketQr from '../concession/TicketQr'
 import { concessionService, money, errorText } from '../../services/concessionService'
 import { printTickets, canPrintFood, orderLabels, showtimeText } from '../../utils/printTicket'
 
-export default function TicketModal({ ticket, tickets, summary, isOpen, onClose, onPrinted }) {
+export default function TicketModal({ ticket, tickets, summary, isOpen, onClose, onPrinted, branchId, canIssue=false }) {
  const list=tickets|| (ticket?[ticket]:[])
  const bookingId=list[0]?.booking_id
  const [details,setDetails]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[paper,setPaper]=useState('80mm')
  const [loading,setLoading]=useState(false)
  useEffect(()=>{
-  if(!isOpen||!bookingId)return
+  if(!isOpen||!bookingId||!branchId)return
   let live=true
-  setDetails(summary||null);setError('');setLoading(true)
-  concessionService.staffBooking(bookingId).then(data=>{if(live)setDetails(data)}).catch(e=>{if(live){setError(errorText(e));setDetails(null)}}).finally(()=>{if(live)setLoading(false)})
+  setDetails(summary?.branch_id===branchId?summary:null);setError('');setLoading(true)
+  concessionService.staffBooking(bookingId,branchId).then(data=>{if(data.branch_id!==branchId)throw new Error('Sai chi nhánh');if(live)setDetails(data)}).catch(e=>{if(live){setError(errorText(e));setDetails(null)}}).finally(()=>{if(live)setLoading(false)})
   return()=>{live=false}
- },[isOpen,bookingId,summary])
- if(!isOpen||!list.length)return null
+ },[isOpen,bookingId,summary,branchId])
+ if(!isOpen||!list.length||!branchId||list.some(t=>t.branch_id!==branchId))return null
  const food=details?.order
- const paid=details?.paid&&details.booking_status==='CONFIRMED'
+ const paid=details?.branch_id===branchId&&details?.paid&&details.booking_status==='CONFIRMED'
  const eligible=canPrintFood(details)
  const doPrint=async(mode,selected=list)=>{
+  if(!canIssue||!paid||busy||loading)return
   setBusy(true);setError('')
   try{
-   await printTickets(selected,bookingId,mode,paper)
-   const updated=await concessionService.staffBooking(bookingId)
+   await printTickets(selected,bookingId,mode,paper,branchId)
+   const updated=await concessionService.staffBooking(bookingId,branchId)
+   if(updated.branch_id!==branchId)throw new Error('Sai chi nhánh')
    setDetails(updated);onPrinted?.(updated)
   }catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
@@ -33,12 +35,15 @@ export default function TicketModal({ ticket, tickets, summary, isOpen, onClose,
   <div className="sticky top-0 bg-white border-b flex justify-between items-center p-4"><h3 className="font-bold text-lg">Xem trước vé và phiếu nhận bỏng nước</h3><button onClick={onClose} disabled={busy} aria-label="Đóng"><FaTimes/></button></div>
   <div className="p-5 space-y-4">
    <p className="text-center text-blue-700 text-2xl font-bold">HQ Cinema</p>
+   <p className="text-center font-semibold">{list[0].branch_code} – {list[0].branch_name}</p>
+   {details?.branch_address&&<p className="text-center text-sm">{details.branch_address}</p>}
+   {!canIssue&&<p className="text-amber-700">Bạn chỉ có quyền tra cứu, không có quyền in vé.</p>}
    <p className="text-sm break-all">Mã đặt vé: {bookingId}</p>
    <p><b>{list[0].movie_title}</b> · {showtimeText(details)} · Phòng {details?.room_number??'—'}</p>
    {loading&&<p>Đang kiểm tra thông tin đơn và thanh toán…</p>}
    {error&&<p role="alert" className="bg-red-50 text-red-700 p-3 rounded">{error}</p>}
    <section className="border rounded-lg p-4"><h4 className="font-bold mb-2">Vé xem phim ({list.length})</h4>
-   {list.map(t=><div key={t.id} className="border-t py-3 flex justify-between gap-3 items-center"><div className="min-w-0"><b>Ghế {t.seat_row}{t.seat_number} · {t.seat_type}</b><p className="text-xs break-all">{t.id}</p><p className="text-sm">{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}{details?.seat_prices?.[t.seat_id]!=null?' · '+money(details.seat_prices[t.seat_id]):''}</p></div><div className="flex flex-col items-center">{paid&&<TicketQr value={t.id} size={82} label="QR vé phim"/>}<button disabled={!paid||busy||loading} className={button} onClick={()=>doPrint('MOVIE',[t])}>In vé này</button></div></div>)}
+   {list.map(t=><div key={t.id} className="border-t py-3 flex justify-between gap-3 items-center"><div className="min-w-0"><b>Ghế {t.seat_row}{t.seat_number} · {t.seat_type}</b><p className="text-xs break-all">{t.id}</p><p className="text-sm">{t.status==='USED'?'Đã sử dụng':'Chưa sử dụng'}{details?.seat_prices?.[t.seat_id]!=null?' · '+money(details.seat_prices[t.seat_id]):''}</p></div><div className="flex flex-col items-center">{paid&&<TicketQr value={t.id} size={82} label="QR vé phim"/>}<button disabled={!canIssue||!paid||busy||loading} className={button} onClick={()=>doPrint('MOVIE',[t])}>In vé này</button></div></div>)}
    </section>
    <section className="border rounded-lg p-4 bg-amber-50"><h4 className="font-bold mb-2">Phiếu nhận bỏng nước</h4>
    {!details?<p>Chưa xác minh được đơn bỏng nước.</p>:!food?.total?<p>Không mua bỏng nước.</p>:<>
@@ -52,9 +57,9 @@ export default function TicketModal({ ticket, tickets, summary, isOpen, onClose,
    <label className="block">Khổ giấy <select className="border rounded p-2 ml-2" value={paper} onChange={e=>setPaper(e.target.value)}><option value="80mm">In nhiệt 80 mm – liên tiếp, đường cắt</option><option value="A4">A4 – mỗi phiếu một trang</option></select></label>
    <p className="text-xs text-gray-600">In toàn bộ tạo một vé cho mỗi ghế và tối đa một phiếu bỏng nước cho đơn. Mã nhận không thay đổi khi in lại. In không đánh dấu đã giao.</p>
    <div className="flex flex-wrap gap-2">
-   <button className={button} disabled={!paid||busy||loading||(!eligible&&!!food?.total)} onClick={()=>doPrint(eligible?'ALL':'MOVIE')}><FaTicketAlt className="inline mr-1"/>In toàn bộ</button>
-   <button className={button} disabled={!paid||busy||loading} onClick={()=>doPrint('MOVIE')}>In vé phim</button>
-   <button className={button} disabled={!eligible||busy||loading} onClick={()=>doPrint('CONCESSION')}>In phiếu bỏng nước</button>
+   <button className={button} disabled={!canIssue||!paid||busy||loading||(!eligible&&!!food?.total)} onClick={()=>doPrint(eligible?'ALL':'MOVIE')}><FaTicketAlt className="inline mr-1"/>In toàn bộ</button>
+   <button className={button} disabled={!canIssue||!paid||busy||loading} onClick={()=>doPrint('MOVIE')}>In vé phim</button>
+   <button className={button} disabled={!canIssue||!eligible||busy||loading} onClick={()=>doPrint('CONCESSION')}>In phiếu bỏng nước</button>
    <button className="border rounded px-3 py-2" disabled={busy} onClick={onClose}>Đóng</button>
    </div>
   </div></div></div>
