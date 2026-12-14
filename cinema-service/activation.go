@@ -54,20 +54,38 @@ func createOperationalShowtime(ctx context.Context,tx bun.Tx,b branchRecord,_ wo
  var movie draftMovie
  if err:=tx.NewRaw("SELECT id,title,duration,status FROM movies WHERE id=? AND status IN ('SHOWING','UPCOMING') AND duration BETWEEN 1 AND 600 FOR SHARE",in.MovieID).Scan(ctx,&movie);err!=nil{return nil,err}
  end:=in.StartTime.Add(time.Duration(movie.Duration)*time.Minute)
+ var available bool
+ if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM seats WHERE room_id=? AND status='AVAILABLE')",room.ID).Scan(ctx,&available);err!=nil{return nil,err}
+ if !available{return nil,fail(409,"Phòng không còn ghế khả dụng")}
+ id:=r.PathValue("showtime")
+ if id!=""{
+  var editable bool
+  if err:=tx.NewRaw(`SELECT st.status='SCHEDULED' AND st.start_time>clock_timestamp()
+    AND NOT EXISTS(SELECT 1 FROM bookings WHERE showtime_id=st.id)
+    AND NOT EXISTS(SELECT 1 FROM tickets WHERE showtime_id=st.id)
+    FROM showtimes st JOIN rooms r ON r.id=st.room_id WHERE st.id=? AND r.branch_id=? FOR UPDATE OF st`,id,b.ID).Scan(ctx,&editable);err!=nil{return nil,err}
+  if !editable{return nil,fail(409,"Chỉ được sửa suất chưa bắt đầu, chưa hủy và chưa có giao dịch")}
+ }
  var overlap bool
- if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM showtimes WHERE room_id=? AND status IN ('PREPARED','SCHEDULED','ONGOING') AND start_time<? AND end_time+interval '15 minutes'>?)",room.ID,end.Add(15*time.Minute),in.StartTime).Scan(ctx,&overlap);err!=nil{return nil,err}
+ if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM showtimes WHERE room_id=? AND id<>? AND status IN ('PREPARED','SCHEDULED','ONGOING') AND start_time<? AND end_time+interval '15 minutes'>?)",room.ID,id,end.Add(15*time.Minute),in.StartTime).Scan(ctx,&overlap);err!=nil{return nil,err}
  if overlap{return nil,fail(409,"Trùng lịch hoặc chưa đủ 15 phút chuyển suất")}
  status:="PREPARED";if b.Status=="ACTIVE"{status="SCHEDULED"}
- id:=uuid.NewString()
+ if id!=""{
+  _,err:=tx.ExecContext(ctx,"UPDATE showtimes SET room_id=?,movie_id=?,start_time=?,end_time=?,format=?,base_price=?,updated_at=now() WHERE id=?",room.ID,movie.ID,in.StartTime,end,in.Format,in.BasePrice,id)
+  return map[string]any{"id":id,"status":status},err
+ }
+ id=uuid.NewString()
  _,err:=tx.ExecContext(ctx,"INSERT INTO showtimes(id,room_id,movie_id,start_time,end_time,format,base_price,status) VALUES(?,?,?,?,?,?,?,?)",id,room.ID,movie.ID,in.StartTime,end,in.Format,in.BasePrice,status)
  return map[string]any{"id":id,"status":status},err
 }
 func cancelOperationalShowtime(ctx context.Context,tx bun.Tx,b branchRecord,_ workspaceAccess,_ http.ResponseWriter,r *http.Request)(any,error){
  id:=r.PathValue("showtime");if !validID(id){return nil,fail(400,"Mã suất chiếu không hợp lệ")}
  var status string
- err:=tx.NewRaw("SELECT st.status FROM showtimes st JOIN rooms r ON r.id=st.room_id WHERE st.id=? AND r.branch_id=? FOR UPDATE OF st",id,b.ID).Scan(ctx,&status)
+ var start time.Time
+ err:=tx.NewRaw("SELECT st.status,st.start_time FROM showtimes st JOIN rooms r ON r.id=st.room_id WHERE st.id=? AND r.branch_id=? FOR UPDATE OF st",id,b.ID).Scan(ctx,&status,&start)
  if err!=nil{return nil,err}
  if status=="CANCELED"{return true,nil}
+ if b.Status=="ACTIVE"&&!start.After(time.Now()){return nil,fail(409,"Không được hủy suất đã bắt đầu")}
  if status!="PREPARED"&&status!="SCHEDULED"{return nil,fail(409,"Không thể hủy suất chiếu này")}
  var exists bool
  if err=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM bookings WHERE showtime_id=?) OR EXISTS(SELECT 1 FROM tickets WHERE showtime_id=?)",id,id).Scan(ctx,&exists);err!=nil{return nil,err}

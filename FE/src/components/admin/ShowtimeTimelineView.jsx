@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { FaPlus, FaEdit, FaChevronLeft, FaChevronRight } from 'react-icons/fa'
 import { useNavigate } from 'react-router-dom'
-import { formatTime, formatShowtimeTime, getDurationInMinutes } from '../../utils/dateUtils'
+import { vietnamTime, inVietnam } from '../../services/cinemaOperations'
+import { formatTime, getDurationInMinutes } from '../../utils/dateUtils'
 
 const COLORS = [
   { bg: 'bg-blue-500', border: 'border-blue-600', text: 'text-white' },
@@ -16,14 +17,14 @@ const COLORS = [
   { bg: 'bg-indigo-500', border: 'border-indigo-600', text: 'text-white' },
 ]
 
-const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime, onDateChange }) => {
+const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime, onDateChange, scoped }) => {
   const navigate = useNavigate()
   const [timelineData, setTimelineData] = useState({})
   const [hoveredSlot, setHoveredSlot] = useState(null)
   const [totalShowtimes, setTotalShowtimes] = useState(0)
   const [movieColorMap, setMovieColorMap] = useState({})
 
-  const START_HOUR = 6
+  const START_HOUR = 0
   const END_HOUR = 24
   const TOTAL_HOURS = END_HOUR - START_HOUR
   const SLOT_WIDTH = 60
@@ -43,8 +44,8 @@ const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime
     const uniqueMovies = new Set()
 
     showtimes.forEach(showtime => {
-      const showtimeDate = new Date(showtime.start_time).toISOString().split('T')[0]
-      if (showtimeDate !== targetDateStr) return
+      const showtimeDate = vietnamTime(showtime.start_time).slice(0,10)
+      if (showtime.status==='CANCELED'||showtimeDate !== targetDateStr) return
 
       const roomId = showtime.room_id || showtime.room?.id
       if (!data[roomId]) {
@@ -74,9 +75,9 @@ const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime
   }
 
   const timeToPosition = (timeStr) => {
-    const date = new Date(timeStr)
-    const hours = date.getHours()
-    const minutes = date.getMinutes()
+    const date = new Date(new Date(timeStr).getTime()+7*3600000)
+    const hours = date.getUTCHours()
+    const minutes = date.getUTCMinutes()
     const totalMinutes = (hours - START_HOUR) * 60 + minutes
     const totalTimelineMinutes = TOTAL_HOURS * 60
     return (totalMinutes / totalTimelineMinutes) * 100
@@ -98,7 +99,7 @@ const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime
       const showtimeStart = new Date(showtime.start_time)
       const showtimeEnd = new Date(showtime.end_time)
 
-      return (start < showtimeEnd && end > showtimeStart)
+      return (+start < +showtimeEnd+900000 && +end+900000 > +showtimeStart)
     })
   }
 
@@ -106,14 +107,13 @@ const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime
     if (!onCreateShowtime) return
 
     const filterDate = selectedDate ? new Date(selectedDate) : new Date()
-    const clickedTime = new Date(filterDate)
-    clickedTime.setHours(hour, minute, 0, 0)
+    const clickedTime = inVietnam(filterDate.toISOString().slice(0,10)+'T'+String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0'))
 
     onCreateShowtime(roomId, clickedTime)
   }
 
   const handleShowtimeClick = (showtimeId) => {
-    navigate(`/admin/showtimes/${showtimeId}/edit`)
+    navigate(scoped(`/admin/showtimes/${showtimeId}/edit`))
   }
 
   const navigateDate = (days) => {
@@ -126,7 +126,7 @@ const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime
 
   const goToToday = () => {
     if (!onDateChange) return
-    const today = new Date().toISOString().split('T')[0]
+    const today = vietnamTime(Date.now()).slice(0,10)
     onDateChange(today)
   }
 
@@ -250,19 +250,19 @@ const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime
                             className={`absolute top-1 bottom-1 ${color.bg} ${color.border} border-2 rounded-lg shadow-md hover:shadow-lg transition-all cursor-pointer overflow-hidden group/showtime ${hasConflict ? 'ring-2 ring-red-500' : ''}`}
                             style={{
                               left: `${leftPos}%`,
-                              width: `${width}%`,
+                              width: `${Math.min(width,100-leftPos)}%`,
                               zIndex: 10
                             }}
-                            onClick={() => handleShowtimeClick(showtime.id)}
+                            title={showtime.editable?"Chỉnh sửa":"Chỉ xem"} onClick={() => showtime.editable && handleShowtimeClick(showtime.id)}
                           >
                             <div className="h-full p-2 flex flex-col justify-between">
                               <div className={`text-xs font-bold ${color.text} truncate`}>
                                 {showtime.movie?.title || 'N/A'}
                               </div>
                               <div className={`text-xs ${color.text} flex items-center justify-between`}>
-                                <span>{formatShowtimeTime(showtime.start_time)}</span>
+                                <span>{vietnamTime(showtime.start_time).slice(-5)}</span>
                                 <span className="opacity-0 group-hover/showtime:opacity-100 transition-opacity">
-                                  <FaEdit />
+                                  {showtime.editable&&<FaEdit />}
                                 </span>
                               </div>
                             </div>
@@ -288,15 +288,15 @@ const ShowtimeTimelineView = ({ showtimes, rooms, selectedDate, onCreateShowtime
             </div>
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 border-2 border-red-500 rounded"></div>
-              <span className="text-xs text-gray-600">Viền đỏ: Có conflict (trùng giờ)</span>
+              <span className="text-xs text-gray-600">Viền đỏ khi trùng giờ hoặc cách nhau dưới 15 phút</span>
             </div>
             <div className="flex items-center gap-2">
               <FaPlus className="text-blue-500" />
-              <span className="text-xs text-gray-600">Click vào ô trống để tạo suất chiếu</span>
+              <span className="text-xs text-gray-600">Chọn ô trống để tạo suất chiếu</span>
             </div>
             <div className="flex items-center gap-2">
               <FaEdit className="text-gray-600" />
-              <span className="text-xs text-gray-600">Click vào suất chiếu để chỉnh sửa</span>
+              <span className="text-xs text-gray-600">Chọn suất chưa có giao dịch để chỉnh sửa</span>
             </div>
           </div>
         </div>

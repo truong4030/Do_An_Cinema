@@ -236,6 +236,7 @@ func(s *server)routes()http.Handler{
  mux.HandleFunc("GET /api/v1/admin/cinemas/pos/{branch}/showtimes/{showtime}/availability",s.wrap(false,s.withPOSBranch(posAvailability)))
  mux.HandleFunc("GET /api/v1/admin/cinemas",s.wrap(true,s.list(false)))
  mux.HandleFunc("POST /api/v1/admin/cinemas",s.wrap(true,s.create))
+ s.registerOperations(mux)
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces",s.wrap(false,s.workspaces))
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}",s.wrap(false,s.workspace("",workspaceDetail)))
  mux.HandleFunc("GET /api/v1/admin/cinemas/workspaces/{branch}/activation",s.wrap(false,s.workspace("",activationDetail)))

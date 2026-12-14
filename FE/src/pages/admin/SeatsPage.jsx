@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FaEdit, FaList, FaPlus, FaSearch, FaTh, FaTrash } from 'react-icons/fa'
-import { Link, useSearchParams } from 'react-router-dom'
-import AdminLayout from '../../components/admin/AdminLayout'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { withOperations } from '../../components/admin/OperationScope'
+import { operationMessage } from '../../services/cinemaOperations'
 import SeatGrid from '../../components/SeatGrid'
-import { seatService } from '../../services/seatApi'
-import { roomService } from '../../services/roomApi'
 
-const SeatsPage = () => {
+const SeatsPage = ({ roomService,seatService, scoped, branch }) => {
   const [params]=useSearchParams()
+  const navigate=useNavigate()
   const [seats, setSeats] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -24,11 +24,12 @@ const SeatsPage = () => {
 
   const seatTypes = seatService.getSeatTypes()
   const seatStatuses = seatService.getSeatStatuses()
-  const coupleRows = ['M', 'N', 'O']
+  const gridRequest = useRef(0)
 
   const fetchSeats = async () => {
     try {
       setLoading(true)
+      setError('')
       const response = await seatService.getSeats(
         currentPage,
         10,
@@ -46,7 +47,7 @@ const SeatsPage = () => {
         setError('Không thể tải danh sách ghế')
       }
     } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
+      setError(operationMessage(err))
       console.error('Error fetching seats:', err)
     } finally {
       setLoading(false)
@@ -55,26 +56,30 @@ const SeatsPage = () => {
 
   const fetchRooms = async () => {
     try {
-      const response = await roomService.getRooms(1, 100)
+      const response = await roomService.allRooms()
       if (response.success && response.data?.data) {
         setRooms(response.data.data)
         // Auto-select first room if none selected and in grid mode
-        if (!selectedRoom && response.data.data.length > 0 && viewMode === 'grid') {
+        if (!response.data.data.some(r=>r.id===selectedRoom) && response.data.data.length > 0 && viewMode === 'grid') {
           setSelectedRoom(response.data.data[0].id)
         }
       }
     } catch (err) {
+      setError(operationMessage(err))
       console.error('Error fetching rooms:', err)
     }
   }
 
   const fetchRoomSeats = async (roomId) => {
+    const seq=++gridRequest.current
+    setRoomSeats([])
     if (!roomId) return
 
     try {
       setLoading(true)
       setError('')
       const response = await seatService.getSeatsByRoom(roomId)
+      if (seq!==gridRequest.current) return
 
       let seats = []
       if (response.success && response.data) {
@@ -93,11 +98,12 @@ const SeatsPage = () => {
         setError(response.message)
       }
     } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
+      if (seq!==gridRequest.current) return
+      setError(operationMessage(err))
       console.error('Error fetching room seats:', err)
       setRoomSeats([])
     } finally {
-      setLoading(false)
+      if(seq===gridRequest.current) setLoading(false)
     }
   }
 
@@ -107,6 +113,7 @@ const SeatsPage = () => {
   }, [])
 
   useEffect(() => {
+    gridRequest.current++
     if (viewMode === 'table') {
       fetchSeats()
     } else if (viewMode === 'grid') {
@@ -126,15 +133,16 @@ const SeatsPage = () => {
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa ghế này?')) {
+    if (!window.confirm(`${branch.code} · Xóa ghế và giảm sức chứa của phòng?`)) {
       return
     }
 
     try {
       await seatService.deleteSeat(id)
-      fetchSeats()
+      if (seats.length===1 && currentPage>1) setCurrentPage(p=>p-1)
+      else fetchSeats()
     } catch (err) {
-      alert('Có lỗi xảy ra khi xóa ghế')
+      alert(operationMessage(err))
       console.error('Error deleting seat:', err)
     }
   }
@@ -144,7 +152,7 @@ const SeatsPage = () => {
       await seatService.updateSeatStatus(id, newStatus)
       fetchSeats()
     } catch (err) {
-      alert('Có lỗi xảy ra khi cập nhật trạng thái')
+      alert(operationMessage(err))
       console.error('Error updating status:', err)
     }
   }
@@ -177,19 +185,19 @@ const SeatsPage = () => {
 
 
   return (
-    <AdminLayout>
+    <>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap gap-3 justify-between items-center">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">Quản lý Ghế ngồi</h1>
             <p className="text-gray-600">Quản lý thông tin ghế ngồi trong các phòng chiếu</p>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             {/* View Mode Toggle */}
             <div className="flex bg-gray-100 rounded-lg p-1">
               <button
-                onClick={() => setViewMode('grid')}
+                onClick={() => { if(!selectedRoom && rooms.length) setSelectedRoom(rooms[0].id); setViewMode('grid') }}
                 className={`px-3 py-2 rounded-md flex items-center gap-2 text-sm font-medium transition-colors ${
                   viewMode === 'grid'
                     ? 'bg-white text-blue-600 shadow-sm'
@@ -214,7 +222,7 @@ const SeatsPage = () => {
 
             {viewMode === 'table' && (
               <Link
-                to="/admin/seats/new"
+                to={scoped('/admin/seats/new'+(selectedRoom?'?roomId='+encodeURIComponent(selectedRoom):''))}
                 className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2"
               >
                 <FaPlus />
@@ -228,12 +236,13 @@ const SeatsPage = () => {
         <div className="bg-white p-4 rounded-lg shadow-sm">
           {viewMode === 'grid' ? (
             // Grid view filters
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <label className="text-sm font-medium text-gray-700">Chọn phòng chiếu:</label>
-                <select
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="grid-room" className="text-sm font-medium text-gray-700">Chọn phòng chiếu</label>
+                <select id="grid-room"
                   value={selectedRoom || ''}
                   onChange={(e) => {
+                    setCurrentPage(1)
                     setSelectedRoom(e.target.value)
                   }}
                   className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent min-w-[200px]"
@@ -269,23 +278,17 @@ const SeatsPage = () => {
                 />
               </div>
 
-              <input
-                type="text"
-                placeholder="Room ID"
-                value={selectedRoom || ''}
-                onChange={(e) => {
-                  setSelectedRoom(e.target.value || '')
-                  setCurrentPage(1)
-                }}
-                className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-
+              <select aria-label="Phòng chiếu" className="border rounded-lg px-3 py-2" value={selectedRoom}
+                onChange={e=>{setSelectedRoom(e.target.value);setCurrentPage(1)}}>
+                <option value="">Tất cả phòng</option>
+                {rooms.map(r=><option key={r.id} value={r.id}>Phòng {r.room_number}</option>)}
+              </select>
               <input
                 type="text"
                 placeholder="Hàng ghế"
                 value={selectedRow}
                 onChange={(e) => {
-                  setSelectedRow(e.target.value)
+                  setSelectedRow(e.target.value.toUpperCase())
                   setCurrentPage(1)
                 }}
                 className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
@@ -346,17 +349,17 @@ const SeatsPage = () => {
                       : 'Sơ đồ ghế ngồi'}
                   </h3>
                   <p className="text-sm text-gray-600 mb-6">
-                    Xem sơ đồ ghế ngồi theo phòng chiếu. Màu sắc biểu thị loại ghế.
+                    Chọn ghế để chỉnh sửa. Chuyển sang Bảng để đổi nhanh trạng thái.
                   </p>
                 </div>
 
-                {roomSeats.length===0&&<p className="bg-amber-50 text-amber-800 p-3 rounded mb-4">Phòng chưa có ghế. <Link className="underline" to="/admin/rooms">Vào Quản lý phòng chiếu để khởi tạo tự động.</Link></p>}
+                {roomSeats.length===0&&<p className="bg-amber-50 text-amber-800 p-3 rounded mb-4">Phòng chưa có ghế. <Link className="underline" to={scoped('/admin/rooms')}>Vào Quản lý phòng chiếu để khởi tạo tự động.</Link></p>}
                 <SeatGrid
                   seats={roomSeats}
                   selectedSeats={[]}
                   lockedSeats={[]}
                   bookedSeats={[]}
-                  onSeatClick={null}
+                  onManageSeat={seat=>navigate(scoped('/admin/seats/'+seat.id+'/edit'))}
                   colorScheme="admin"
                   interactive={false}
                   showScreen={true}
@@ -366,18 +369,18 @@ const SeatsPage = () => {
 
                 {/* Grid Stats */}
                 <div className="mt-6 pt-4 border-t border-gray-200">
-                  <div className="flex justify-between text-sm text-gray-600">
+                  <div className="flex flex-wrap gap-3 justify-between text-sm text-gray-600">
                     <span>Tổng số ghế: {Array.isArray(roomSeats) ? roomSeats.length : 0}</span>
                     <span>
-                      Còn trống:{' '}
+                      Khả dụng:{' '}
                       {Array.isArray(roomSeats)
                         ? roomSeats.filter((s) => s.status === 'AVAILABLE').length
                         : 0}
                     </span>
                     <span>
-                      Đã đặt:{' '}
+                      Bị khóa:{' '}
                       {Array.isArray(roomSeats)
-                        ? roomSeats.filter((s) => s.status === 'OCCUPIED').length
+                        ? roomSeats.filter((s) => s.status === 'BLOCKED').length
                         : 0}
                     </span>
                     <span>
@@ -466,7 +469,7 @@ const SeatsPage = () => {
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex items-center justify-end gap-2">
                           <Link
-                            to={`/admin/seats/${seat.id}/edit`}
+                            to={scoped(`/admin/seats/${seat.id}/edit`)}
                             className="text-indigo-600 hover:text-indigo-900"
                             title="Chỉnh sửa"
                           >
@@ -534,8 +537,8 @@ const SeatsPage = () => {
           </>
         )}
       </div>
-    </AdminLayout>
+    </>
   )
 }
 
-export default SeatsPage
+export default withOperations('seats', SeatsPage)

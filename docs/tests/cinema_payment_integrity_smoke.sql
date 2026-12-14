@@ -10,12 +10,16 @@ DECLARE
  b1 text := prefix||'-booking1'; b2 text := prefix||'-booking2'; b3 text := prefix||'-booking3'; b4 text := prefix||'-booking4';
  p1 text := prefix||'-payment1'; p2 text := prefix||'-payment2';
  mid text; uid text; draft_st text; rn int;
- got_branch text; issued int; before_count bigint;
+ got_branch text; issued int; before_count bigint; active_before text[];
+ fixture_branch text:=gen_random_uuid()::text; fixture_room text:=gen_random_uuid()::text;
+ fixture_actor text; fixture_movie text; fixture_duration int;
+ fixture_start timestamptz:=date_trunc('minute',clock_timestamp())+interval '1 day';
 BEGIN
  SELECT id INTO uid FROM users WHERE upper(status)='ACTIVE' LIMIT 1;
  SELECT id INTO mid FROM movies WHERE status='SHOWING' LIMIT 1;
  SELECT coalesce(max(room_number),0)+1 INTO rn FROM rooms WHERE branch_id=legacy;
  IF uid IS NULL OR mid IS NULL THEN RAISE EXCEPTION 'Seeded active user and showing movie required'; END IF;
+ SELECT ARRAY(SELECT id FROM cinema_branches WHERE status='ACTIVE' ORDER BY id) INTO active_before;
  SELECT count(*) INTO before_count FROM cinema_branch_payments;
  INSERT INTO rooms(id,room_number,room_type,capacity,status) VALUES(rid,rn,'STANDARD',3,'ACTIVE');
  INSERT INTO seats(id,room_id,row_number,seat_number,seat_type,status) VALUES
@@ -113,6 +117,20 @@ BEGIN
  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS: expired booking rejected';
  END;
  SELECT st.id INTO draft_st FROM showtimes st JOIN rooms r ON r.id=st.room_id JOIN cinema_branches c ON c.id=r.branch_id WHERE c.status='DRAFT' LIMIT 1;
+ IF draft_st IS NULL THEN
+  -- An installation may already have activated every prepared cinema.
+  SELECT u.id INTO STRICT fixture_actor FROM users u JOIN roles r ON r.id=u.role_id WHERE r.name='admin' AND upper(u.status)='ACTIVE' LIMIT 1;
+  SELECT id,duration INTO STRICT fixture_movie,fixture_duration FROM movies WHERE status='SHOWING' AND duration BETWEEN 1 AND 600 LIMIT 1;
+  draft_st:=gen_random_uuid()::text;
+  INSERT INTO cinema_branches(id,code,name,status) VALUES(fixture_branch,'T7_'||upper(left(fixture_branch,8)),'Payment smoke','DRAFT');
+  INSERT INTO cinema_setup_rooms(id,branch_id,room_number,room_type,capacity) VALUES(fixture_room,fixture_branch,1,'STANDARD',1);
+  INSERT INTO cinema_setup_seats(id,branch_id,room_id,row_number,seat_number,seat_type,status)
+   VALUES(gen_random_uuid()::text,fixture_branch,fixture_room,'A','01','REGULAR','AVAILABLE');
+  INSERT INTO cinema_setup_showtimes(id,branch_id,room_id,movie_id,start_time,end_time,format,base_price)
+   VALUES(draft_st,fixture_branch,fixture_room,fixture_movie,fixture_start,fixture_start+fixture_duration*interval '1 minute','2D',60000);
+  INSERT INTO cinema_branch_preparations(branch_id,prepared_by) VALUES(fixture_branch,fixture_actor);
+  PERFORM cinema_promote_prepared_branch(fixture_branch,fixture_actor);
+ END IF;
  IF draft_st IS NOT NULL THEN
   BEGIN
    INSERT INTO bookings(id,user_id,showtime_id,original_amount,total_amount,checkout_status,status,booking_type)
@@ -120,9 +138,15 @@ BEGIN
    RAISE EXCEPTION 'DRAFT booking allowed';
   EXCEPTION WHEN no_data_found OR check_violation THEN RAISE NOTICE 'PASS: promoted DRAFT booking rejected';
   END;
- ELSE RAISE NOTICE 'SKIP: no promoted DRAFT showtime fixture'; END IF;
+ ELSE RAISE EXCEPTION 'Missing promoted DRAFT fixture'; END IF;
  IF (SELECT count(*) FROM cinema_branch_payments)<>before_count+1 THEN RAISE EXCEPTION 'Unexpected payment record count'; END IF;
- IF EXISTS(SELECT 1 FROM cinema_branches WHERE id<>legacy AND status='ACTIVE') THEN RAISE EXCEPTION 'Activation gate breached'; END IF;
+ IF ARRAY(SELECT id FROM cinema_branches WHERE status='ACTIVE' ORDER BY id) IS DISTINCT FROM active_before
+ THEN RAISE EXCEPTION 'Activation changed during payment'; END IF;
+ IF to_regclass('cinema_branch_activations') IS NULL THEN
+  IF EXISTS(SELECT 1 FROM cinema_branches WHERE id<>legacy AND status='ACTIVE') THEN RAISE EXCEPTION 'Activation gate breached'; END IF;
+ ELSIF EXISTS(SELECT 1 FROM cinema_branches c WHERE c.id<>legacy AND c.status='ACTIVE'
+  AND NOT EXISTS(SELECT 1 FROM cinema_branch_activations a WHERE a.branch_id=c.id))
+ THEN RAISE EXCEPTION 'Active cinema without activation history'; END IF;
  RAISE NOTICE 'PASS: Phase 7A payment integrity and branch gate';
 END; $phase7$;
 ROLLBACK;

@@ -42,7 +42,19 @@ func CreateCinemaActivation(ctx context.Context,db *bun.DB)error{
  UPDATE rooms SET status='ACTIVE',updated_at=now() WHERE branch_id=bid;
  UPDATE showtimes SET status='SCHEDULED',updated_at=now() WHERE room_id IN (SELECT id FROM rooms WHERE branch_id=bid) AND status='PREPARED';
  END; $activate$`,
-   `CREATE OR REPLACE FUNCTION cinema_guard_unopened_assets() RETURNS trigger LANGUAGE plpgsql AS $assets$
+   beginOperations,assetGuard,
+  }{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
+  return nil
+ })
+}
+func DropCinemaActivation(ctx context.Context,db *bun.DB)error{
+ return db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
+ for _,q:=range []string{"DROP TRIGGER IF EXISTS cinema_guard_activation_trigger ON cinema_branches","DROP FUNCTION IF EXISTS cinema_begin_operations(text,text,text),cinema_activate_branch(text,text),cinema_activation_blockers(text),cinema_guard_activation()","DROP TABLE IF EXISTS cinema_branch_activations"}{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
+ return nil
+ })
+}
+
+const assetGuard=`CREATE OR REPLACE FUNCTION cinema_guard_unopened_assets() RETURNS trigger LANGUAGE plpgsql AS $assets$
    DECLARE old_bid text; new_bid text; bid text; bs text; expected text; dur int; rt text; rs text;
    BEGIN
     -- Promoted cinemas have explicit operational rules; original promotion path remains below.
@@ -52,6 +64,7 @@ func CreateCinemaActivation(ctx context.Context,db *bun.DB)error{
       IF TG_OP='INSERT' THEN SELECT branch_id INTO bid FROM rooms WHERE id=NEW.room_id;
       ELSE SELECT branch_id INTO bid FROM rooms WHERE id=OLD.room_id; END IF;
     END IF;
+    `+operationsGuard+`
     IF bid<>'00000000-0000-4000-8000-000000000001' AND EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=bid AND completed_at IS NOT NULL) THEN
       SELECT status INTO STRICT bs FROM cinema_branches WHERE id=bid FOR UPDATE;
       IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Preserve promoted asset history' USING ERRCODE='23514'; END IF;
@@ -120,14 +133,4 @@ func CreateCinemaActivation(ctx context.Context,db *bun.DB)error{
      END IF;
     END IF;
     RETURN NEW;
-   END; $assets$`,
-  }{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
-  return nil
- })
-}
-func DropCinemaActivation(ctx context.Context,db *bun.DB)error{
- return db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
- for _,q:=range []string{"DROP TRIGGER IF EXISTS cinema_guard_activation_trigger ON cinema_branches","DROP FUNCTION IF EXISTS cinema_activate_branch(text,text),cinema_activation_blockers(text),cinema_guard_activation()","DROP TABLE IF EXISTS cinema_branch_activations"}{if _,err:=tx.ExecContext(ctx,q);err!=nil{return err}}
- return nil
- })
-}
+   END; $assets$`

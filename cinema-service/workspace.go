@@ -71,6 +71,7 @@ func loadAccess(ctx context.Context,tx bun.Tx,userID string)(workspaceAccess,err
  if err!=nil{return a,err}
  a.UserID=userID
  if a.Role=="admin"{a.ManageRooms=true;a.ManageShowtimes=true;a.ManageInventory=true;return a,nil}
+ if a.Role=="ticket_staff"{a.ManageRooms=false;a.ManageShowtimes=false}
  if (a.Role!="manager_staff"&&a.Role!="ticket_staff")||(!a.ManageRooms&&!a.ManageShowtimes&&!a.ManageInventory){return a,fail(403,"Bạn chưa có quyền quản lý phòng, lịch chiếu hoặc bỏng nước")}
  return a,nil
 }
@@ -113,10 +114,12 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
    if err:=requireMember(ctx,tx,userID,id,a);err!=nil{return err}
    if writeAccess!=""{
     operational:=writeAccess=="live_rooms"||writeAccess=="live_showtimes"
-    if writeAccess=="activate"{
+    if writeAccess=="operate_rooms"||writeAccess=="operate_showtimes"{
+     if err:=authorizeOperation(ctx,tx,b,a,writeAccess=="operate_showtimes",true);err!=nil{return err}
+    }else if writeAccess=="activate"{
      if a.Role!="admin"{return fail(403,"Chỉ Admin được kích hoạt")}
     }else if operational{
-     if id==legacyID{return fail(409,"HQ001 sử dụng chức năng quản lý hiện hữu")}
+     if b.Status!="DRAFT"{return fail(409,"Chi nhánh đã mở bán. Hãy sử dụng các trang quản lý phòng, ghế và lịch chiếu.")}
      var promoted bool
      if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL)",id).Scan(ctx,&promoted);err!=nil{return err}
      if !promoted{return fail(409,"Cần chuyển dữ liệu vận hành trước")}
@@ -131,7 +134,7 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
 }
 func workspaceDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){
  d:=workspaceData{Branch:b,Access:a,CanActivate:a.Role=="admin"&&b.Status=="DRAFT",Rooms:[]existingRoom{},Plans:[]roomPlan{},Movies:[]draftMovie{},Showtimes:[]draftShowtime{}}
- if b.ID==legacyID{
+ if b.Status=="ACTIVE"{
   err:=tx.NewRaw("SELECT r.id,r.room_number,r.room_type,r.capacity,r.status,(SELECT count(*) FROM seats s WHERE s.room_id=r.id) AS actual_seats FROM rooms r JOIN cinema_room_branches m ON m.room_id=r.id WHERE m.branch_id=? ORDER BY r.room_number",b.ID).Scan(ctx,&d.Rooms)
   return d,err
  }
@@ -176,7 +179,8 @@ func createSetupRoom(ctx context.Context,tx bun.Tx,b branchRecord,_ workspaceAcc
  if _,err:=tx.ExecContext(ctx,"DELETE FROM cinema_room_plans WHERE branch_id=? AND room_number=?",b.ID,p.RoomNumber);err!=nil{return nil,err}
  return existingRoom{ID:id,RoomNumber:p.RoomNumber,RoomType:p.RoomType,Capacity:p.Capacity,ActualSeats:count,Status:"READY"},nil
 }
-func workspaceSeats(ctx context.Context,tx bun.Tx,b branchRecord,_ workspaceAccess,_ http.ResponseWriter,r *http.Request)(any,error){
+func workspaceSeats(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,r *http.Request)(any,error){
+ if b.Status=="ACTIVE"&&!a.ManageRooms{return nil,fail(403,"Không có quyền quản lý ghế")}
  id:=r.PathValue("room");if !validID(id){return nil,fail(400,"Mã phòng không hợp lệ")}
  var exists bool
  var err error

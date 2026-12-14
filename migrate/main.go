@@ -29,6 +29,9 @@ func main() {
 
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "branch-operations":
+			if err := datastore.CreateCinemaOperations(ctx, db); err != nil { log.Fatal(err) }
+			log.Println("Branch operations installed. No cinema data changed.")
 		case "branch-activation":
 			if err := datastore.CreateCinemaActivation(ctx, db); err != nil { log.Fatal(err) }
 			fmt.Println("Branch activation migration completed; no cinema activated.")

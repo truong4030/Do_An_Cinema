@@ -21,7 +21,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 const SIDEBAR_PREFERENCE_KEY = 'adminSidebarOpen'
 
-export default function AdminLayout({ children }) {
+export default function AdminLayout({ children, operations = false }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => (
@@ -32,14 +32,15 @@ export default function AdminLayout({ children }) {
     JSON.parse(localStorage.getItem('adminUser') || '{}')
   )
   const userPermissions = adminUser?.permissions || []
-  const canWorkspace=adminUser.role==='admin'||userPermissions.includes('seat_manage')||userPermissions.includes('showtime_manage')||userPermissions.includes('concession_manage')
+  const canWorkspace=adminUser.role==='admin'||userPermissions.includes('concession_manage')||
+    (adminUser.role==='manager_staff'&&(userPermissions.includes('seat_manage')||userPermissions.includes('showtime_manage')))
   const [workspaceBranches,setWorkspaceBranches]=useState([])
   const workspaceID=location.pathname.match(/^\/admin\/branch-workspace\/([^/]+)$/)?.[1]||''
   useEffect(()=>{
     let live=true
-    if(canWorkspace)cinemaService.workspaces().then(rows=>{if(live)setWorkspaceBranches(rows)}).catch(()=>{if(live)setWorkspaceBranches([])})
+    if(canWorkspace&&!operations)cinemaService.workspaces().then(rows=>{if(live)setWorkspaceBranches(rows)}).catch(()=>{if(live)setWorkspaceBranches([])})
     return()=>{live=false}
-  },[canWorkspace,adminUser?.id])
+  },[canWorkspace,adminUser?.id,operations])
 
   // Auto-open/close sidebar based on screen size
   useEffect(() => {
@@ -74,6 +75,8 @@ export default function AdminLayout({ children }) {
   }
 
   const isItemVisible = (item) => {
+    if (['seat_manage','showtime_manage'].includes(item.permission))
+      return adminUser.role === 'admin' || (adminUser.role === 'manager_staff' && hasPermission(item.permission))
     if (item.workspaceOnly) return canWorkspace
     if (item.adminOnly) return adminUser.role === 'admin'
     if (!item.permission) return true
@@ -118,19 +121,19 @@ export default function AdminLayout({ children }) {
     },
     {
       path: '/admin/rooms',
-      label: 'Phòng chiếu (HQ001)',
+      label: 'Phòng chiếu',
       icon: FaDoorOpen,
       permission: 'seat_manage',
     },
     {
       path: '/admin/seats',
-      label: 'Ghế ngồi (HQ001)',
+      label: 'Ghế ngồi',
       icon: FaCouch,
       permission: 'seat_manage',
     },
     {
       path: '/admin/showtimes',
-      label: 'Lịch chiếu (HQ001)',
+      label: 'Lịch chiếu',
       icon: FaClock,
       permission: 'showtime_manage',
     },
@@ -217,7 +220,7 @@ export default function AdminLayout({ children }) {
             </div>
 
             <div className="flex items-center gap-4">
-              {canWorkspace&&workspaceBranches.length>0&&<select aria-label="Mở không gian chi nhánh" title="Chuyển đến không gian thiết lập chi nhánh, không đổi phạm vi các chức năng bán hàng HQ001" className="hidden md:block max-w-48 rounded bg-slate-700 text-white px-2 py-1.5 text-sm border border-slate-500" value={workspaceID} onChange={e=>navigate('/admin/branch-workspace/'+e.target.value)}>
+              {!operations&&canWorkspace&&workspaceBranches.length>0&&<select aria-label="Mở không gian chi nhánh" title="Mở không gian thiết lập chi nhánh" className="hidden md:block max-w-48 rounded bg-slate-700 text-white px-2 py-1.5 text-sm border border-slate-500" value={workspaceID} onChange={e=>navigate('/admin/branch-workspace/'+e.target.value)}>
                 <option value="" disabled>Không gian chi nhánh</option>
                 {workspaceBranches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
               </select>}
@@ -271,7 +274,9 @@ export default function AdminLayout({ children }) {
                       type="button"
                       key={item.path}
                       onClick={() => {
-                        navigate(item.path)
+                        const activeWorkspace = workspaceBranches.find(b=>b.id===workspaceID && b.status==='ACTIVE')
+                        const manage = ['/admin/rooms','/admin/seats','/admin/showtimes'].includes(item.path)
+                        navigate(manage && activeWorkspace ? item.path+'?branch_id='+activeWorkspace.id : item.path)
                         if (window.innerWidth < 1024) {
                           setIsSidebarOpen(false)
                         }
