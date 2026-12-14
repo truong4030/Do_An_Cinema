@@ -16,6 +16,10 @@ import (
 // Staff data is separate from the customer-owned cart endpoint.
 type printBooking struct {
  BookingID string `json:"booking_id"`
+ BranchID string `json:"branch_id"`
+ BranchCode string `json:"branch_code"`
+ BranchName string `json:"branch_name"`
+ BranchAddress string `json:"branch_address"`
  BookingStatus string `json:"booking_status"`
  OriginalAmount int64 `json:"original_amount"`
  DiscountAmount int64 `json:"discount_amount"`
@@ -43,17 +47,17 @@ func validID(id string)bool{
 func readPrintBookings(ctx context.Context,db bun.IDB,ids []string,branchID string)([]printBooking,error){
  rows:=[]printBooking{}
  if len(ids)==0{return rows,nil}
- q:=`SELECT b.id AS booking_id,b.status AS booking_status,
+ q:=`SELECT b.id AS booking_id,b.status AS booking_status,cb.branch_id,c.code AS branch_code,c.name AS branch_name,c.address AS branch_address,
  round(coalesce(b.original_amount,b.total_amount-b.concession_amount+b.discount_amount))::bigint AS original_amount,
  round(b.discount_amount)::bigint AS discount_amount,round(b.total_amount)::bigint AS total_amount,
  coalesce(b.voucher_code,'') AS voucher_code,st.start_time AS showtime_start,r.room_number,
- (b.status='CONFIRMED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount>=b.total_amount)) AS paid,
+ (b.status='CONFIRMED' AND EXISTS(SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.status='COMPLETED' AND p.amount=b.total_amount)) AS paid,
  coalesce(pl.movie_requests,0) AS movie_requests,coalesce(pl.concession_requests,0) AS concession_requests,pl.last_requested_at
- FROM bookings b JOIN showtimes st ON st.id=b.showtime_id JOIN rooms r ON r.id=st.room_id
+ FROM bookings b JOIN cinema_booking_branches cb ON cb.booking_id=b.id JOIN cinema_branches c ON c.id=cb.branch_id JOIN showtimes st ON st.id=b.showtime_id JOIN rooms r ON r.id=st.room_id AND r.branch_id=cb.branch_id
  LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE print_type IN ('MOVIE','ALL')) AS movie_requests,
  count(*) FILTER (WHERE print_type IN ('CONCESSION','ALL')) AS concession_requests,
  max(created_at) AS last_requested_at FROM concession_print_logs WHERE booking_id=b.id) pl ON true
- WHERE b.id IN (?) AND EXISTS(SELECT 1 FROM cinema_booking_branches cb WHERE cb.booking_id=b.id AND cb.branch_id=?)`
+ WHERE b.id IN (?) AND cb.branch_id=?`
  if err:=db.NewRaw(q,bun.In(ids),branchID).Scan(ctx,&rows);err!=nil{return nil,err}
  // Restrict all dependent reads to bookings actually returned by the branch filter.
  ids=make([]string,0,len(rows));for _,row:=range rows{ids=append(ids,row.BookingID)}
@@ -91,6 +95,21 @@ func claimable(status string)bool{
  return status=="PAID"||status=="PREPARING"||status=="READY"
 }
 
+func printBranch(ctx context.Context,db bun.IDB,r *http.Request,a actor,issue bool)(string,error){
+ id:=strings.TrimSpace(r.URL.Query().Get("branch_id"))
+ if !validID(id){return "",fail(400,"Vui lòng chọn chi nhánh in vé")}
+ id=strings.ToLower(id)
+ var current struct{Role string;CanIssue bool;CanView bool}
+ err:=db.NewRaw(`SELECT roles.name AS role,
+ EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=roles.id AND p.code='ticket_issue') AS can_issue,
+ EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=roles.id AND p.code='ticket_view') AS can_view
+ FROM users u JOIN roles ON roles.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'`,a.ID).Scan(ctx,&current)
+ if errors.Is(err,sql.ErrNoRows){return "",fail(403,"Tài khoản không hoạt động")};if err!=nil{return "",err}
+ if current.Role!="admin"&&((current.Role!="manager_staff"&&current.Role!="ticket_staff")||(!current.CanIssue&&(issue||!current.CanView))){return "",fail(403,"Không có quyền in hoặc tra cứu vé")}
+ if err=requireStaffBranch(ctx,db,actor{ID:a.ID,Role:current.Role},id);err!=nil{return "",err}
+ return id,activeBranch(ctx,db,id)
+}
+
 func(s *server) staffBatch(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  if !s.canViewTickets(r.Context(),a){return nil,fail(403,"Không có quyền tra cứu vé")}
  var req struct{IDs []string `json:"booking_ids"`}
@@ -98,15 +117,23 @@ func(s *server) staffBatch(w http.ResponseWriter,r *http.Request,a actor)(any,er
  if len(req.IDs)<1||len(req.IDs)>200{return nil,fail(400,"Mỗi lần tra cứu từ 1 đến 200 đơn")}
  seen:=map[string]bool{};ids:=[]string{}
  for _,id:=range req.IDs{if !validID(id){return nil,fail(400,"Mã đặt vé không hợp lệ")};if !seen[id]{seen[id]=true;ids=append(ids,id)}}
- branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
- return readPrintBookings(r.Context(),s.db,ids,branchID)
+ var rows []printBooking
+ err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
+  branchID,err:=printBranch(ctx,tx,r,a,false);if err!=nil{return err}
+  rows,err=readPrintBookings(ctx,tx,ids,branchID);return err
+ })
+ return rows,err
 }
 
 func(s *server) staffBooking(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
  if !s.canViewTickets(r.Context(),a){return nil,fail(403,"Không có quyền tra cứu vé")}
  id:=r.PathValue("id");if !validID(id){return nil,fail(400,"Mã đặt vé không hợp lệ")}
- branchID,err:=staffBranch(r.Context(),s.db,r,a);if err!=nil{return nil,err}
- rows,err:=readPrintBookings(r.Context(),s.db,[]string{id},branchID);if err!=nil{return nil,err}
+ var rows []printBooking
+ err:=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
+  branchID,err:=printBranch(ctx,tx,r,a,false);if err!=nil{return err}
+  rows,err=readPrintBookings(ctx,tx,[]string{id},branchID);return err
+ })
+ if err!=nil{return nil,err}
  if len(rows)!=1{return nil,fail(404,"Không tìm thấy đơn đặt vé")};return rows[0],nil
 }
 
@@ -123,9 +150,8 @@ func(s *server) lookupPickup(w http.ResponseWriter,r *http.Request,a actor)(any,
 }
 
 func(s *server) logPrint(w http.ResponseWriter,r *http.Request,a actor)(any,error){
- // ticket_view already authorizes the existing export page; require either
- // ticket_view or ticket_issue for compatibility with existing staff roles.
- if !s.canViewTickets(r.Context(),a){return nil,fail(403,"Không có quyền in vé")}
+ // Printing is a privileged action distinct from read-only ticket_view.
+ if !s.allowed(r.Context(),a,"ticket_issue"){return nil,fail(403,"Không có quyền in vé")}
  var req struct{
   BookingID string `json:"booking_id"`
   TicketIDs []string `json:"ticket_ids"`
@@ -142,7 +168,7 @@ func(s *server) logPrint(w http.ResponseWriter,r *http.Request,a actor)(any,erro
  raw,err:=json.Marshal(req.TicketIDs);if err!=nil{return nil,err}
  var printed printBooking
  err=s.db.RunInTx(r.Context(),nil,func(ctx context.Context,tx bun.Tx)error{
-  branchID,err:=staffBranch(ctx,tx,r,a);if err!=nil{return err}
+  branchID,err:=printBranch(ctx,tx,r,a,true);if err!=nil{return err}
   var id string
   if err:=tx.NewRaw("SELECT b.id FROM bookings b JOIN cinema_booking_branches cb ON cb.booking_id=b.id WHERE b.id=? AND cb.branch_id=? FOR UPDATE OF b",req.BookingID,branchID).Scan(ctx,&id);err!=nil{return err}
   rows,err:=readPrintBookings(ctx,tx,[]string{id},branchID);if err!=nil{return err};if len(rows)!=1{return sql.ErrNoRows}
