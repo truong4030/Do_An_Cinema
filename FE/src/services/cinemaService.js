@@ -3,8 +3,14 @@ import apiClient from './apiClient'
 const base='/admin/cinemas'
 const path=id=>base+'/'+encodeURIComponent(id)
 const workspace=id=>base+'/workspaces/'+encodeURIComponent(id)
+const pos=id=>base+'/pos/'+encodeURIComponent(id)
+const posShowtime=(id,showtime)=>pos(id)+'/showtimes/'+encodeURIComponent(showtime)
 const roomPath=(id,room)=>workspace(id)+'/rooms/'+encodeURIComponent(room)
 export const cinemaService={
+ posBranches:async signal=> (await apiClient.get(base+'/pos/branches',{signal})).data.data,
+ posShowtimes:async(id,page,signal)=> (await apiClient.get(pos(id)+'/showtimes',{params:{page},signal})).data.data,
+ posBookingDetail:async(id,showtime,signal)=> (await apiClient.get(posShowtime(id,showtime)+'/booking',{signal})).data.data,
+ posAvailability:async(id,showtime,signal)=> (await apiClient.get(posShowtime(id,showtime)+'/availability',{signal})).data.data,
  preparation:async id=> (await apiClient.get(workspace(id)+'/preparation')).data.data,
  prepare:async id=> (await apiClient.post(workspace(id)+'/preparation')).data.data,
  promote:async id=> (await apiClient.post(workspace(id)+'/preparation/promote')).data.data,
