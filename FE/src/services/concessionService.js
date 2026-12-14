@@ -13,8 +13,9 @@ export const concessionService = {
  products: async () => (await apiClient.get(admin+'/products')).data.data,
  saveProduct: async p => (await (p.id?apiClient.put(admin+'/products/'+encodeURIComponent(p.id),p):apiClient.post(admin+'/products',p))).data.data,
  stock: (id,delta,reason) => apiClient.post(admin+'/products/'+encodeURIComponent(id)+'/stock',{delta,reason}),
- orders: async () => (await apiClient.get(admin+'/orders')).data.data,
- fulfill: (code,status) => apiClient.post(admin+'/fulfill',{code,status}),
+ fulfillmentBranches: async signal => (await apiClient.get(admin+'/fulfillment/branches',{signal})).data.data,
+ orders: async (branchId,signal) => (await apiClient.get(admin+'/orders',{params:{branch_id:branchId},signal})).data.data,
+ fulfill: (code,status,branchId) => apiClient.post(admin+'/fulfill',{code,status},{params:{branch_id:branchId}}),
  report: async () => (await apiClient.get(admin+'/report')).data.data,
 }
 export const money = n => Number(n||0).toLocaleString('vi-VN')+' đ'
