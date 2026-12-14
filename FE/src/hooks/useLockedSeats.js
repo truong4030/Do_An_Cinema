@@ -1,70 +1,49 @@
-import { useState, useEffect, useCallback } from 'react'
-import { clientSeatService } from '../services/clientSeatService'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { cinemaService } from '../services/cinemaService'
 
-/**
- * Custom hook to manage locked and booked seats for a showtime
- * Handles initial fetch and periodic polling
- *
- * @param {string} showtimeId - The ID of the showtime
- * @param {Array} seats - Array of all seats in the room
- * @param {Array} selectedSeats - Currently selected seats
- * @param {Function} setSelectedSeats - Function to update selected seats
- * @param {boolean} enabled - Whether polling is enabled (default: true)
- * @returns {Object} { lockedSeats, bookedSeats, fetchLockedSeats }
- */
+// The primary DB, not Redis polling, determines committed holds and sold seats.
+// Continue polling while seats are selected. Prevent stale requests updating a
+// different showtime, and never convert a failed request into free seats.
 export const useLockedSeats = (
-  showtimeId,
-  seats,
-  selectedSeats,
-  setSelectedSeats,
-  enabled = true
+  showtimeId, seats, selectedSeats, setSelectedSeats, enabled = true, branchId = ''
 ) => {
-  const [lockedSeats, setLockedSeats] = useState([])
-  const [bookedSeats, setBookedSeats] = useState([])
-
-  const fetchLockedSeats = useCallback(async () => {
-    if (!showtimeId || seats.length === 0) {
-      return
+  const [snapshot,setSnapshot]=useState(null)
+  const [failure,setFailure]=useState(null)
+  const request=useRef(null)
+  const key=showtimeId+'|'+branchId
+  const latest=useRef(key)
+  latest.current=key
+  const fetchLockedSeats=useCallback(async()=>{
+    if(!showtimeId||!enabled)return
+    if(request.current?.key===key)return
+    const controller=new AbortController()
+    request.current={key,controller}
+    try{
+      const data=await cinemaService.availability(showtimeId,branchId,controller.signal)
+      if(controller.signal.aborted||latest.current!==key)return
+      if(data.showtime_id!==showtimeId||(branchId&&data.branch_id!==branchId))throw new Error('Sai phạm vi suất chiếu')
+      const blocked=new Set([...(data.locked_seat_ids||[]),...(data.booked_seat_ids||[]),...(data.unavailable_seat_ids||[])])
+      setSnapshot({key,data})
+      setFailure(null)
+      setSelectedSeats(prev=>prev.some(s=>blocked.has(s.id))?prev.filter(s=>!blocked.has(s.id)):prev)
+    }catch(err){
+      if(!controller.signal.aborted&&latest.current===key)setFailure({key,message:err.response?.data?.message||'Không thể cập nhật trạng thái ghế. Vui lòng thử lại.'})
+    }finally{
+      if(request.current?.controller===controller)request.current=null
     }
-
-    try {
-      const response = await clientSeatService.getLockedSeats(showtimeId)
-      const lockedSeatIds = response.data?.locked_seat_ids || []
-      const bookedSeatIds = response.data?.booked_seat_ids || []
-
-      const newLockedSeats = seats.filter(seat => lockedSeatIds.includes(seat.id))
-      const newBookedSeats = seats.filter(seat => bookedSeatIds.includes(seat.id))
-
-      setLockedSeats(newLockedSeats)
-      setBookedSeats(newBookedSeats)
-
-      if (selectedSeats.length > 0) {
-        const unavailableSeatIds = [...lockedSeatIds, ...bookedSeatIds]
-        const updatedSelectedSeats = selectedSeats.filter(seat => !unavailableSeatIds.includes(seat.id))
-        if (updatedSelectedSeats.length !== selectedSeats.length) {
-          setSelectedSeats(updatedSelectedSeats)
-        }
-      }
-    } catch (err) {
-      console.error('Error fetching locked seats:', err)
+  },[showtimeId,branchId,key,enabled,setSelectedSeats])
+  useEffect(()=>{
+    if(!enabled||!showtimeId)return
+    fetchLockedSeats()
+    const timer=setInterval(fetchLockedSeats,5000)
+    return ()=>{
+      clearInterval(timer)
+      if(request.current?.key===key){request.current.controller.abort();request.current=null}
     }
-  }, [showtimeId, seats, selectedSeats, setSelectedSeats])
-
-  useEffect(() => {
-    if (!enabled || !showtimeId || seats.length === 0 || selectedSeats.length > 0) {
-      return
-    }
-
-    fetchLockedSeats().then()
-
-    const intervalId = setInterval(fetchLockedSeats, 10000)
-
-    return () => clearInterval(intervalId)
-  }, [enabled, showtimeId, seats, selectedSeats.length, fetchLockedSeats])
-
-  return {
-    lockedSeats,
-    bookedSeats,
-    fetchLockedSeats
-  }
+  },[enabled,showtimeId,key,fetchLockedSeats])
+  const data=snapshot?.key===key?snapshot.data:null
+  const locked=new Set(data?.locked_seat_ids||[])
+  const booked=new Set([...(data?.booked_seat_ids||[]),...(data?.unavailable_seat_ids||[])])
+  return {lockedSeats:seats.filter(s=>locked.has(s.id)),bookedSeats:seats.filter(s=>booked.has(s.id)),
+    fetchLockedSeats,availabilityReady:!!data&&! (failure?.key===key),availabilityError:failure?.key===key?failure.message:''}
 }
