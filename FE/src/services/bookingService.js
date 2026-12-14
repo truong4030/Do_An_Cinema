@@ -40,9 +40,9 @@ export const bookingService = {
     }
   },
 
-  searchTickets: async (bookingId = '', showtimeId = '', ticketId = '') => {
+  searchTickets: async (bookingId = '', showtimeId = '', ticketId = '', branchId = '') => {
     try {
-      const params = new URLSearchParams()
+      const params = new URLSearchParams({branch_id:branchId})
 
       if (bookingId) {
         params.append('booking_id', bookingId)
@@ -60,9 +60,9 @@ export const bookingService = {
     }
   },
 
-  markTicketAsUsed: async (ticketId) => {
+  markTicketAsUsed: async (ticketId, branchId) => {
     try {
-      const response = await apiClient.patch(`/tickets/${ticketId}/mark-used`)
+      const response = await apiClient.patch(`/tickets/${ticketId}/mark-used`,null,{params:{branch_id:branchId}})
       return response.data
     } catch (error) {
       console.error('Error marking ticket as used:', error)
