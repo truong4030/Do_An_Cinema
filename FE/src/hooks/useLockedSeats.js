@@ -5,12 +5,12 @@ import { cinemaService } from '../services/cinemaService'
 // Continue polling while seats are selected. Prevent stale requests updating a
 // different showtime, and never convert a failed request into free seats.
 export const useLockedSeats = (
-  showtimeId, seats, selectedSeats, setSelectedSeats, enabled = true, branchId = ''
+  showtimeId, seats, selectedSeats, setSelectedSeats, enabled = true, branchId = '', pos = false
 ) => {
   const [snapshot,setSnapshot]=useState(null)
   const [failure,setFailure]=useState(null)
   const request=useRef(null)
-  const key=showtimeId+'|'+branchId
+  const key=showtimeId+'|'+branchId+'|'+pos
   const latest=useRef(key)
   latest.current=key
   const fetchLockedSeats=useCallback(async()=>{
@@ -19,7 +19,7 @@ export const useLockedSeats = (
     const controller=new AbortController()
     request.current={key,controller}
     try{
-      const data=await cinemaService.availability(showtimeId,branchId,controller.signal)
+      const data=pos?await cinemaService.posAvailability(branchId,showtimeId,controller.signal):await cinemaService.availability(showtimeId,branchId,controller.signal)
       if(controller.signal.aborted||latest.current!==key)return
       if(data.showtime_id!==showtimeId||(branchId&&data.branch_id!==branchId))throw new Error('Sai phạm vi suất chiếu')
       const blocked=new Set([...(data.locked_seat_ids||[]),...(data.booked_seat_ids||[]),...(data.unavailable_seat_ids||[])])
@@ -31,7 +31,7 @@ export const useLockedSeats = (
     }finally{
       if(request.current?.controller===controller)request.current=null
     }
-  },[showtimeId,branchId,key,enabled,setSelectedSeats])
+  },[showtimeId,branchId,key,enabled,setSelectedSeats,pos])
   useEffect(()=>{
     if(!enabled||!showtimeId)return
     fetchLockedSeats()
