@@ -1,22 +1,28 @@
 import { CatalogService, CatalogValidationError } from './CatalogService'
 
 describe('CatalogService.createInput', () => {
-    it('trims text fields and accepts a valid active combo', () => {
+    it('trims text fields and accepts a valid active service', () => {
         expect(
             CatalogService.createInput({
-                item_type: 'combo',
-                name: '  Combo đôi  ',
-                description: '  Một bắp và hai nước  ',
+                item_type: 'service',
+                name: '  Gửi xe  ',
+                description: '  Dịch vụ gửi xe  ',
                 price: 120000,
                 is_active: true,
             }),
         ).toEqual({
-            item_type: 'combo',
-            name: 'Combo đôi',
-            description: 'Một bắp và hai nước',
+            item_type: 'service',
+            name: 'Gửi xe',
+            description: 'Dịch vụ gửi xe',
             price: 120000,
             is_active: true,
         })
+    })
+
+    it('keeps food pricing exclusively in the branch inventory', () => {
+        expect(() => CatalogService.createInput({
+            item_type: 'combo', name: 'Combo đôi', description: '', price: 120000, is_active: true,
+        })).toThrow(CatalogValidationError)
     })
 
     it.each([
@@ -35,7 +41,7 @@ describe('CatalogService.createInput', () => {
             is_active: true,
         },
         {
-            item_type: 'combo',
+            item_type: 'service',
             name: 'Mặt hàng',
             description: '',
             price: Number.NaN,
