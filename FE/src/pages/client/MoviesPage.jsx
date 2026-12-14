@@ -3,15 +3,12 @@ import { FaFilm, FaSpinner } from 'react-icons/fa'
 import Header from '../../components/Header'
 import MovieFilterTabs from '../../components/MovieFilterTabs'
 import MovieListItem from '../../components/MovieListItem'
-import ShowtimesModal from '../../components/ShowtimesModal'
 import { movieService } from '../../services/movieService'
 
 export default function MoviesPage() {
   const [movies, setMovies] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
-  const [selectedMovieShowtimes, setSelectedMovieShowtimes] = useState(null)
-  const [selectedMovie, setSelectedMovie] = useState(null)
 
   useEffect(() => {
     fetchMovies()
@@ -63,19 +60,6 @@ export default function MoviesPage() {
     return `${hours}h ${mins}m`
   }
 
-  const handleShowtimesLoaded = (movieId, showtimes) => {
-    const movie = movies.find((m) => m.id === movieId)
-    if (movie) {
-      setSelectedMovie(movie)
-      setSelectedMovieShowtimes(showtimes)
-    }
-  }
-
-  const closeShowtimesModal = () => {
-    setSelectedMovieShowtimes(null)
-    setSelectedMovie(null)
-  }
-
   return (
     <div className="min-h-screen bg-gradient-to-b from-gray-900 via-black to-gray-900">
       <Header />
@@ -113,7 +97,6 @@ export default function MoviesPage() {
               <MovieListItem
                 key={movie.id}
                 movie={movie}
-                onShowtimesLoaded={handleShowtimesLoaded}
                 formatDate={formatDate}
                 formatDuration={formatDuration}
               />
@@ -122,16 +105,7 @@ export default function MoviesPage() {
         )}
       </div>
 
-      {/* Showtimes Modal */}
-      {selectedMovie && selectedMovieShowtimes !== null && (
-        <ShowtimesModal
-          movie={selectedMovie}
-          showtimes={selectedMovieShowtimes}
-          onClose={closeShowtimesModal}
-          formatDate={formatDate}
-          formatDuration={formatDuration}
-        />
-      )}
+
     </div>
   )
 }
