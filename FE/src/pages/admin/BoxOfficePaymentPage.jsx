@@ -37,7 +37,12 @@ const BoxOfficePaymentPage = () => {
         return
       }
 
-      setBooking(bookingResponse.data)
+      const b=bookingResponse.data
+      const expected=location.state?.boxOfficeSale?.showtime?.branch_id
+      if(b.booking_type!=='OFFLINE'||!b.branch_id||(expected&&expected!==b.branch_id)){
+        setBooking(null);setError('Đơn không thuộc giao dịch bán vé tại chi nhánh đã chọn.');return
+      }
+      setBooking(b)
 
       try {
         const existing = await apiClient.get('/payments/booking/'+bookingId)
@@ -54,8 +59,10 @@ const BoxOfficePaymentPage = () => {
   const finishCart = async order => {
     try {
       setError('')
+      if(holdExpired||booking?.status!=='PENDING')throw new Error('Đơn không còn khả năng thanh toán.')
       const result = await bookingService.getBookingById(bookingId)
       if(result.code!==200 || !result.data) throw new Error('Không tìm thấy booking')
+      if(result.data.booking_type!=='OFFLINE'||result.data.branch_id!==booking.branch_id||result.data.status!=='PENDING')throw new Error('Đơn hoặc chi nhánh không hợp lệ.')
       setBooking(result.data)
       const response = await apiClient.post('/payments',{booking_id:bookingId,amount:result.data.total_amount})
       if(!response.data?.success || !response.data.data?.id) throw new Error(response.data?.message||'Không tạo được thanh toán')
@@ -80,17 +87,17 @@ const BoxOfficePaymentPage = () => {
     return response.data
   }
 
-  const handlePaymentSuccess = () => {
-    const boxOfficeSale = location.state?.boxOfficeSale ? {...location.state.boxOfficeSale,booking} : null
-    if (boxOfficeSale) {
-      navigate('/admin/box-office', {
-        replace: true,
-        state: { completedBooking: boxOfficeSale },
-      })
-      return
-    }
-
-    navigate(`/admin/ticket-search?bookingId=${bookingId}`)
+  const handlePaymentSuccess = async () => {
+    try{
+      const response=await bookingService.getBookingById(bookingId)
+      const confirmed=response.data
+      if(response.code!==200||confirmed?.status!=='CONFIRMED'||confirmed.booking_type!=='OFFLINE'||confirmed.branch_id!==booking?.branch_id)throw new Error('Chưa xác nhận được giao dịch đã thanh toán.')
+      setBooking(confirmed)
+      const sale=location.state?.boxOfficeSale
+      if(sale&&sale.showtime?.branch_id===confirmed.branch_id){
+        navigate('/admin/box-office',{replace:true,state:{completedBooking:{...sale,booking:confirmed}}})
+      }else navigate('/admin/ticket-search?bookingId='+encodeURIComponent(bookingId))
+    }catch(err){setError(err.response?.data?.message||err.message||'Không thể kiểm tra thanh toán. Vui lòng kiểm tra lại, không nhận tiền lần nữa.')}
   }
 
   if (loading) {
@@ -153,6 +160,7 @@ const BoxOfficePaymentPage = () => {
             onPaymentSuccess={handlePaymentSuccess}
             theme="light"
           />}
+          {booking?.status==='CONFIRMED'&&<button className="bg-green-600 text-white px-4 py-2 rounded mb-4" onClick={handlePaymentSuccess}>Xem giao dịch đã thanh toán / In vé</button>}
           {cartReady && <ConcessionReceipt bookingId={bookingId} light />}
 
           {booking && (
