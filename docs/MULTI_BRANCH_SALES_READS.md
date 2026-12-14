@@ -75,3 +75,6 @@ Expected both 404 even after promotion. Also ensure legacy HQ001 room/showtime a
 - Opt-in TestSalesReadClaimsWithDB requires CINEMA_TEST_DSN against a disposable migrated, seeded database; it uses a rolled-back fixture. Default build skips database tests. No claim that these DB tests have run remotely. Gateway and movie RPC unit tests run during local image build.
 
 Before opening HQ002, finish and test staff branch-scoped POS, ticket validation, operational rescheduling and activation policy. Test callback replay, real concurrent booking, voucher, staff RBAC, and two ACTIVE branches in an isolated environment. Phase 7B does not waive the original gate.
+
+## Phase 8A
+[POS working branch and scoped reads](MULTI_BRANCH_POS_WORKSPACE.md).
