@@ -144,17 +144,14 @@ func(s *server)publicShowtimes(_ http.ResponseWriter,r *http.Request)(any,error)
   var active bool
   if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branches WHERE id=? AND status='ACTIVE')",branch).Scan(ctx,&active);err!=nil{return err}
   if !active{return fail(404,"Chi nhánh chưa mở bán")}
-  from:=` FROM cinema_branch_showtimes st JOIN cinema_branch_rooms r ON r.id=st.room_id AND r.branch_id=st.branch_id AND r.source='LIVE'
-   JOIN cinema_branches b ON b.id=st.branch_id JOIN movies m ON m.id=st.movie_id
-   WHERE st.branch_id=? AND b.status='ACTIVE' AND st.source='LIVE' AND st.status='SCHEDULED' AND r.status='ACTIVE'
-   AND st.start_time>now() AND st.start_time>=? AND st.start_time<?`
+  from:=saleShowtimeFrom+" AND b.id=? AND st.start_time>=? AND st.start_time<?"
   args:=[]any{branch,start,start.AddDate(0,0,1)}
   if movie!=""{from+=" AND st.movie_id=?";args=append(args,movie)}
   if format!=""{from+=" AND st.format=?";args=append(args,format)}
-  if search!=""{from+=" AND strpos(lower(m.title),lower(?))>0";args=append(args,search)}
+  if search!=""{from+=" AND strpos(lower(mv.title),lower(?))>0";args=append(args,search)}
   if err:=tx.NewRaw("SELECT count(*)"+from,args...).Scan(ctx,&d.Total);err!=nil{return err}
   args=append(args,d.Size,(page-1)*d.Size)
-  return tx.NewRaw("SELECT st.id,st.branch_id,b.code AS branch_code,b.name AS branch_name,st.room_id,r.room_number,st.movie_id,m.title AS movie_title,coalesce(m.poster_url,'') AS poster_url,st.start_time,st.end_time,st.format,st.base_price,st.status"+from+" ORDER BY st.start_time,st.id LIMIT ? OFFSET ?",args...).Scan(ctx,&d.Showtimes)
+  return tx.NewRaw("SELECT st.id,b.id AS branch_id,b.code AS branch_code,b.name AS branch_name,st.room_id,r.room_number,st.movie_id,mv.title AS movie_title,coalesce(mv.poster_url,'') AS poster_url,st.start_time,st.end_time,st.format,st.base_price,st.status"+from+" ORDER BY st.start_time,st.id LIMIT ? OFFSET ?",args...).Scan(ctx,&d.Showtimes)
  })
  return d,err
 }
