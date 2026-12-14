@@ -494,7 +494,7 @@ const BoxOfficePage = () => {
                 bookedSeats={bookedSeats}
                 onSeatClick={handleSeatSelect}
                 colorScheme="client"
-                interactive={true}
+                interactive={availabilityReady&&!loading}
                 showScreen={true}
                 showEntrance={true}
                 showLegend={true}
