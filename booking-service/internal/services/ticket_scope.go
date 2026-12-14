@@ -5,7 +5,6 @@ import (
  "database/sql"
  "errors"
 
- "booking-service/internal/datastore"
  "booking-service/internal/types"
  "github.com/google/uuid"
  "github.com/uptrace/bun"
@@ -77,22 +76,3 @@ func(s *BookingService) SearchTickets(ctx context.Context,uid,branch,booking,sho
  return rows,err
 }
 
-// Existing manual check-in is scoped now so it cannot bypass ticket lookup.
-// The full QR workflow/time policy and validation audit follow in Phase 8C.
-func(s *BookingService)MarkTicketAsUsed(ctx context.Context,uid,branch,ticket string)error{
- if !validTicketUUID(branch)||!validTicketUUID(ticket){return ErrInvalidBookingData}
- return s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
-  if err:=authorizeTicketBranch(ctx,tx,uid,branch,true,true);err!=nil{return err}
-  var id string
-  err:=tx.NewRaw(`SELECT t.id FROM tickets t JOIN bookings b ON b.id=t.booking_id AND b.showtime_id=t.showtime_id
-  JOIN cinema_booking_branches x ON x.booking_id=b.id
-  JOIN showtimes st ON st.id=b.showtime_id JOIN rooms r ON r.id=st.room_id AND r.branch_id=x.branch_id
-  JOIN seats s ON s.id=t.seat_id AND s.room_id=r.id
-  WHERE t.id=? AND x.branch_id=? FOR UPDATE OF b,t`,ticket,branch).Scan(ctx,&id)
-  if errors.Is(err,sql.ErrNoRows){return ErrTicketNotFound};if err!=nil{return err}
-  res,err:=tx.ExecContext(ctx,`UPDATE tickets SET status='USED',updated_at=now() WHERE id=? AND status='UNUSED'
-  AND EXISTS(SELECT 1 FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.id=tickets.booking_id AND b.status='CONFIRMED' AND p.status='COMPLETED' AND p.amount=b.total_amount)`,id)
-  if err!=nil{return err};n,err:=res.RowsAffected();if err!=nil{return err}
-  if n!=1{return datastore.ErrTicketAlreadyUsed};return nil
- })
-}
