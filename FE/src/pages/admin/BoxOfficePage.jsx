@@ -1,548 +1,200 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { FaArrowLeft, FaArrowRight, FaCheck, FaFilm, FaCouch, FaCheckCircle, FaTicketAlt } from 'react-icons/fa'
+import { FaArrowLeft, FaCheckCircle, FaFilm, FaTicketAlt } from 'react-icons/fa'
 import AdminLayout from '../../components/admin/AdminLayout'
 import ConcessionReceipt from '../../components/concession/ConcessionReceipt'
 import SeatGrid from '../../components/SeatGrid'
-import { movieService } from '../../services/movieService'
-import { showtimeService } from '../../services/showtimeApi'
+import { cinemaService } from '../../services/cinemaService'
+import { bookingService } from '../../services/bookingService'
 import boxOfficeService from '../../services/boxOfficeService'
-import { getSeatPrice, calculateBookingTotal, getSeatTypeLabel } from '../../constants/seatConstants'
+import { calculateBookingTotal } from '../../constants/seatConstants'
 import { formatCurrency, formatDateTime } from '../../utils/formatters'
 import { useLockedSeats } from '../../hooks/useLockedSeats'
 
-const BoxOfficePage = () => {
-  const navigate = useNavigate()
-  const location = useLocation()
-  const [step, setStep] = useState(1)
-  const [movies, setMovies] = useState([])
-  const [showtimes, setShowtimes] = useState([])
-  const [selectedShowtime, setSelectedShowtime] = useState(null)
-  const [room, setRoom] = useState(null)
-  const [seats, setSeats] = useState([])
-  const [selectedSeats, setSelectedSeats] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
-  const [bookingResult, setBookingResult] = useState(null)
+const message=(err,fallback)=>err.response?.data?.message||err.response?.data?.error||err.message||fallback
 
-  useEffect(() => {
-    const completedBooking = location.state?.completedBooking
-    if (!completedBooking) return
-
-    setSelectedShowtime(completedBooking.showtime)
-    setRoom(completedBooking.room)
-    setSelectedSeats(completedBooking.seats)
-    setBookingResult(completedBooking.booking)
-    setSuccess(true)
-    setStep(3)
-  }, [location.state])
-
-  const { lockedSeats, bookedSeats, availabilityReady, availabilityError } = useLockedSeats(
-    selectedShowtime?.id,
-    seats,
-    selectedSeats,
-    setSelectedSeats,
-    step === 2
+export default function BoxOfficePage(){
+  const navigate=useNavigate()
+  const location=useLocation()
+  const completed=location.state?.completedBooking
+  const [branches,setBranches]=useState([])
+  const [branchId,setBranchId]=useState('')
+  const [branchLoading,setBranchLoading]=useState(true)
+  const [branchError,setBranchError]=useState('')
+  const [refreshBranches,setRefreshBranches]=useState(0)
+  const [page,setPage]=useState(1)
+  const [schedule,setSchedule]=useState(null)
+  const [refreshSchedule,setRefreshSchedule]=useState(0)
+  const [detail,setDetail]=useState(null)
+  const [selected,setSelected]=useState([])
+  const [loading,setLoading]=useState(false)
+  const [error,setError]=useState('')
+  const [result,setResult]=useState(null)
+  const detailRequest=useRef(null)
+  const submitting=useRef(false)
+  const activeBranch=branches.find(b=>b.id===branchId)
+  const {lockedSeats,bookedSeats,availabilityReady,availabilityError,fetchLockedSeats}=useLockedSeats(
+    detail?.id,detail?.seats||[],selected,setSelected,
+    !!detail&&!!activeBranch&&!branchLoading&&detail.branch_id===branchId&&!result,
+    branchId,true
   )
 
-  useEffect(() => {
-    if (step === 1) {
-      fetchMovies().then()
-      fetchScheduledShowtimes().then()
-    }
-  }, [step])
+  useEffect(()=>{
+    const controller=new AbortController()
+    setBranchLoading(true);setBranchError('')
+    cinemaService.posBranches(controller.signal).then(rows=>{
+      if(controller.signal.aborted)return
+      setBranches(rows)
+      setBranchId(prev=>rows.some(b=>b.id===prev)?prev:rows.length===1?rows[0].id:'')
+    }).catch(err=>{
+      if(controller.signal.aborted)return
+      setBranches([]);setBranchId('');setBranchError(message(err,'Không thể tải chi nhánh.'))
+    }).finally(()=>{if(!controller.signal.aborted)setBranchLoading(false)})
+    return()=>controller.abort()
+  },[refreshBranches])
 
-  const fetchMovies = async () => {
-    try {
-      const response = await movieService.getShowingMovies()
-      if (response.success && response.data) {
-        const moviesData = Array.isArray(response.data.movies) ? response.data.movies :
-                          Array.isArray(response.data) ? response.data :
-                          Array.isArray(response.data.data) ? response.data.data : []
-        setMovies(moviesData)
+  useEffect(()=>{
+    if(!completed?.booking?.id)return
+    let live=true
+    bookingService.getBookingById(completed.booking.id).then(response=>{
+      if(!live)return
+      const b=response.data
+      if(response.code!==200||b?.status!=='CONFIRMED'||b.booking_type!=='OFFLINE'||b.branch_id!==completed.showtime?.branch_id){
+        setError('Chưa xác nhận được giao dịch đã thanh toán.');return
       }
-    } catch (err) {
-      console.error('Error fetching movies:', err)
-    }
+      setResult({...completed,booking:b});setBranchId(b.branch_id)
+    }).catch(err=>{if(live)setError(message(err,'Không thể kiểm tra giao dịch.'))})
+    return()=>{live=false}
+  },[completed])
+
+  useEffect(()=>{
+    if(!activeBranch||branchLoading||detail||result)return
+    const controller=new AbortController()
+    setSchedule(null);setLoading(true);setError('')
+    cinemaService.posShowtimes(branchId,page,controller.signal).then(data=>{
+      if(controller.signal.aborted)return
+      if(data.showtimes.some(s=>s.branch_id!==branchId))throw new Error('Sai phạm vi chi nhánh')
+      setSchedule(data)
+    }).catch(err=>{if(!controller.signal.aborted)setError(message(err,'Không thể tải lịch chiếu.'))})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+    return()=>controller.abort()
+  },[branchId,activeBranch,branchLoading,page,refreshSchedule,detail,result])
+
+  useEffect(()=>()=>detailRequest.current?.abort(),[])
+  function changeBranch(id){
+    if(submitting.current)return
+    detailRequest.current?.abort()
+    setBranchId(id);setDetail(null);setSelected([]);setPage(1)
+    setSchedule(null);setError('');setLoading(false);setResult(null)
   }
-
-  const fetchScheduledShowtimes = async () => {
-    try {
-      setLoading(true)
-      setError('')
-
-      const response = await showtimeService.getShowtimes(
-        1,
-        1000,
-        '',
-        '',
-        '',
-        '',
-        'SCHEDULED',
-        '',
-        '',
-        true
-      )
-
-      if (!response.success) {
-        setError('Không thể hiển thị danh sách suất chiếu.')
-        setShowtimes([])
-        return
+  function backToSchedule(){
+    if(submitting.current)return
+    detailRequest.current?.abort()
+    setDetail(null);setSelected([]);setError('');setLoading(false);setRefreshSchedule(n=>n+1)
+  }
+  async function openShowtime(showtime){
+    if(loading||!activeBranch||branchLoading||showtime.branch_id!==branchId)return
+    detailRequest.current?.abort()
+    const controller=new AbortController();detailRequest.current=controller
+    setLoading(true);setError('')
+    try{
+      const d=await cinemaService.posBookingDetail(branchId,showtime.id,controller.signal)
+      if(controller.signal.aborted)return
+      if(d.id!==showtime.id||d.branch_id!==branchId||d.room?.branch_id!==branchId)throw new Error('Sai phạm vi chi nhánh')
+      setDetail(d);setSelected([])
+    }catch(err){if(!controller.signal.aborted)setError(message(err,'Không thể tải sơ đồ ghế.'))}
+    finally{if(!controller.signal.aborted)setLoading(false)}
+  }
+  function selectSeat(seat){
+    if(!availabilityReady||loading||!activeBranch||branchLoading||submitting.current||seat.status!=='AVAILABLE')return
+    if(lockedSeats.some(s=>s.id===seat.id)||bookedSeats.some(s=>s.id===seat.id))return
+    if(selected.some(s=>s.id===seat.id)){setSelected(prev=>prev.filter(s=>s.id!==seat.id));return}
+    if(selected.length>=10){setError('Chỉ được chọn tối đa 10 ghế.');return}
+    setSelected(prev=>[...prev,seat]);setError('')
+  }
+  async function confirmBooking(){
+    if(submitting.current||loading||!availabilityReady||!activeBranch||branchLoading||detail?.branch_id!==branchId||selected.length===0)return
+    submitting.current=true;setLoading(true);setError('')
+    try{
+      const a=await cinemaService.posAvailability(branchId,detail.id)
+      if(a.showtime_id!==detail.id||a.branch_id!==branchId)throw new Error('Sai phạm vi chi nhánh')
+      const blocked=new Set([...a.locked_seat_ids,...a.booked_seat_ids,...a.unavailable_seat_ids])
+      if(selected.some(s=>blocked.has(s.id))){
+        setSelected(prev=>prev.filter(s=>!blocked.has(s.id)));fetchLockedSeats()
+        throw new Error('Một hoặc nhiều ghế không còn khả dụng. Vui lòng chọn lại.')
       }
-
-      if (!response.data) {
-        setShowtimes([])
-        return
-      }
-
-      const showtimesData = Array.isArray(response.data) ? response.data :
-                           Array.isArray(response.data.data) ? response.data.data : []
-
-      setShowtimes(showtimesData.filter(s=>new Date(s.start_time).getTime()>Date.now()))
-    } catch (err) {
-      setError('Không thể hiển thị danh sách suất chiếu.')
-      setShowtimes([])
-      console.error('Error fetching showtimes:', err)
-    } finally {
-      setLoading(false)
-    }
+      const response=await boxOfficeService.createBoxOfficeBooking({branch_id:branchId,showtime_id:detail.id,seat_ids:selected.map(s=>s.id)})
+      if(response.code!==200||response.data?.branch_id!==branchId)throw new Error('Không xác nhận được đơn đúng chi nhánh. Kiểm tra lịch sử trước khi thử lại.')
+      navigate('/admin/box-office/payment/'+encodeURIComponent(response.data.id),{
+        state:{boxOfficeSale:{booking:response.data,showtime:detail,room:detail.room,seats:selected}}
+      })
+    }catch(err){setError(message(err,'Bán vé không thành công.'));fetchLockedSeats()}
+    finally{submitting.current=false;setLoading(false)}
   }
 
-  const getMoviePoster = (movieId) => {
-    const movie = movies.find(m => m.id === movieId)
-    return movie?.poster_url || ''
-  }
-
-  const getMovieTitle = (movieId) => {
-    const movie = movies.find(m => m.id === movieId)
-    return movie?.title || ''
-  }
-
-  const handleShowtimeSelect = async (showtime) => {
-    try {
-      setLoading(true)
-      setError('')
-
-      const response = await showtimeService.getShowtimeById(showtime.id)
-
-      if (!response.success || !response.data) {
-        setError('Không thể tải thông tin suất chiếu.')
-        setLoading(false)
-        return
-      }
-
-      const showtimeData = response.data
-      setSelectedShowtime(showtimeData)
-      setRoom(showtimeData.room)
-      setSeats(showtimeData.seats || [])
-      setSelectedSeats([])
-      setStep(2)
-    } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
-      console.error('Error fetching showtime:', err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleSeatSelect = (seat) => {
-    if (!availabilityReady||loading)return
-    if (!seat || seat.status === 'OCCUPIED' || seat.status === 'MAINTENANCE' || seat.status === 'BLOCKED') {
-      return
-    }
-
-    const isLocked = lockedSeats && lockedSeats.some(lockedSeat => lockedSeat.id === seat.id)
-    if (isLocked) {
-      return
-    }
-
-    const isBooked = bookedSeats && bookedSeats.some(bookedSeat => bookedSeat.id === seat.id)
-    if (isBooked) {
-      return
-    }
-
-    const isSelected = selectedSeats.some(s => s.id === seat.id)
-    if (isSelected) {
-      setSelectedSeats(selectedSeats.filter(s => s.id !== seat.id))
-    } else {
-      if(selectedSeats.length>=10){setError('Chỉ được chọn tối đa 10 ghế');return}
-      setSelectedSeats([...selectedSeats, seat])
-    }
-  }
-
-  const handleConfirmBooking = async () => {
-    if(!availabilityReady||loading){setError(availabilityError||'Chưa xác nhận được trạng thái ghế');return}
-    if (selectedSeats.length === 0) {
-      setError('Vui lòng chọn ít nhất một ghế')
-      return
-    }
-
-    try {
-      setLoading(true)
-      setError('')
-
-      const bookingData = {
-        showtime_id: selectedShowtime.id,
-        seat_ids: selectedSeats.map(s => s.id)
-      }
-
-      const response = await boxOfficeService.createBoxOfficeBooking(bookingData)
-
-      if (response.code === 200) {
-        navigate(`/admin/box-office/payment/${response.data.id}`, {
-          state: {
-            boxOfficeSale: {
-              booking: response.data,
-              showtime: selectedShowtime,
-              room,
-              seats: selectedSeats,
-            },
-          },
-        })
-      } else {
-        setError('Bán vé không thành công.')
-      }
-    } catch (err) {
-      if (err.response?.status === 400 && err.response?.data?.error === 'Seat already booked') {
-        setError('Một hoặc nhiều ghế đã được đặt bởi người khác. Vui lòng chọn ghế khác.')
-        setSelectedSeats([])
-        const response = await showtimeService.getShowtimeById(selectedShowtime.id)
-        if (response.success && response.data) {
-          setSeats(response.data.seats || [])
-        }
-      } else if (err.response?.data?.error) {
-        setError(err.response.data.error)
-      } else {
-        setError('Bán vé không thành công.')
-      }
-      console.error('Error creating booking:', err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleNewBooking = () => {
-    setStep(1)
-    setSelectedShowtime(null)
-    setRoom(null)
-    setSeats([])
-    setSelectedSeats([])
-    setError('')
-    setSuccess(false)
-    setBookingResult(null)
-    if (location.state?.completedBooking) {
-      navigate('/admin/box-office', { replace: true, state: null })
-    }
-  }
-
-
-  const calculateTotal = () => {
-    if (!selectedShowtime || selectedSeats.length === 0) return 0
-    const basePrice = selectedShowtime.base_price || 0
-    return calculateBookingTotal(selectedSeats, basePrice)
-  }
-
-  if (success && step === 3) {
-    return (
-      <AdminLayout>
-        <div className="max-w-4xl mx-auto">
-          <div className="bg-white rounded-2xl shadow-2xl p-10 text-center">
-            <div className="flex justify-center mb-6">
-              <div className="bg-gradient-to-br from-green-400 to-green-600 rounded-full p-8 shadow-lg">
-                <FaCheckCircle className="text-7xl text-white" />
-              </div>
-            </div>
-
-            <h2 className="text-4xl font-bold text-gray-900 mb-3">Bán vé thành công!</h2>
-            <p className="text-gray-600 text-lg mb-10">Vé đã được tạo và lưu vào hệ thống</p>
-
-            {bookingResult && (
-              <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-8 mb-10 text-left border-2 border-blue-100">
-                <h3 className="text-xl font-bold mb-6 text-blue-900 flex items-center gap-2">
-                  <FaFilm className="text-blue-600" />
-                  Thông tin đặt vé
-                </h3>
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-gray-700 min-w-[120px]">Mã đặt vé:</span>
-                    <span className="font-mono font-bold text-blue-700 bg-white px-3 py-1 rounded">{bookingResult.id}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-gray-700 min-w-[120px]">Phim:</span>
-                    <span className="font-bold text-gray-900">{selectedShowtime?.movie?.title || getMovieTitle(selectedShowtime?.movie_id)}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-gray-700 min-w-[120px]">Suất chiếu:</span>
-                    <span className="text-gray-900">{formatDateTime(selectedShowtime?.start_time)}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-gray-700 min-w-[120px]">Phòng:</span>
-                    <span className="text-gray-900">{room?.name}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-gray-700 min-w-[120px]">Ghế:</span>
-                    <span className="font-bold text-gray-900">{selectedSeats.map(s => `${s.row_number}${s.seat_number}`).join(', ')}</span>
-                  </div>
-                  <div className="flex items-center gap-3 pt-3 border-t-2 border-blue-200">
-                    <span className="font-bold text-gray-900 min-w-[120px]">Tổng tiền:</span>
-                    <span className="text-2xl font-bold text-green-600">{formatCurrency(bookingResult?.total_amount ?? calculateTotal())}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-            {bookingResult?.id && <ConcessionReceipt bookingId={bookingResult.id} light />}
-
-            <div className="flex flex-wrap justify-center gap-4">
-              {bookingResult?.id && (
-                <button
-                  onClick={() =>
-                    navigate(`/admin/ticket-search?bookingId=${encodeURIComponent(bookingResult.id)}`)
-                  }
-                  className="bg-green-600 text-white px-10 py-4 rounded-xl hover:bg-green-700 transition-all shadow-lg hover:shadow-xl inline-flex items-center gap-3 text-lg font-semibold"
-                >
-                  <FaTicketAlt />
-                  Xuất / In vé
-                </button>
-              )}
-              <button
-                onClick={handleNewBooking}
-                className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-10 py-4 rounded-xl hover:from-blue-700 hover:to-blue-800 transition-all shadow-lg hover:shadow-xl transform hover:scale-105 inline-flex items-center gap-3 text-lg font-semibold"
-              >
-                <FaCheck />
-                Bán vé mới
-              </button>
-            </div>
-          </div>
-        </div>
-      </AdminLayout>
-    )
-  }
-
-  return (
-    <AdminLayout>
-      <div className="space-y-6">
-        <div className="bg-gradient-to-r from-blue-600 to-blue-700 rounded-xl shadow-lg p-6 mb-6">
-          <div className="flex justify-between items-center">
-            <div className="text-white">
-              <h1 className="text-3xl font-bold mb-2">Bán vé tại quầy</h1>
-              <p className="text-blue-100">Chọn phim, suất chiếu và ghế cho khách hàng</p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className={`flex items-center gap-2 px-5 py-3 rounded-lg transition-all ${step >= 1 ? 'bg-white text-blue-700 shadow-md' : 'bg-blue-500 text-blue-200'}`}>
-                <FaFilm className="text-lg" />
-                <span className="font-semibold">Chọn suất chiếu</span>
-              </div>
-              <FaArrowRight className={step >= 2 ? 'text-white' : 'text-blue-400'} />
-              <div className={`flex items-center gap-2 px-5 py-3 rounded-lg transition-all ${step >= 2 ? 'bg-white text-blue-700 shadow-md' : 'bg-blue-500 text-blue-200'}`}>
-                <FaCouch className="text-lg" />
-                <span className="font-semibold">Chọn ghế</span>
-              </div>
-              <FaArrowRight className={step >= 3 ? 'text-white' : 'text-blue-400'} />
-              <div className={`flex items-center gap-2 px-5 py-3 rounded-lg transition-all ${step >= 3 ? 'bg-white text-blue-700 shadow-md' : 'bg-blue-500 text-blue-200'}`}>
-                <FaCheck className="text-lg" />
-                <span className="font-semibold">Hoàn tất</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-            {error}
-          </div>
-        )}
-
-        {step === 1 && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl shadow-lg p-6">
-              <h2 className="text-2xl font-bold mb-6 text-gray-900 flex items-center gap-2">
-                <FaFilm className="text-blue-600" />
-                Danh sách suất chiếu sắp tới
-              </h2>
-              
-              {loading ? (
-                <div className="flex justify-center items-center h-64">
-                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-                </div>
-              ) : showtimes.length === 0 ? (
-                <div className="text-center py-12 text-gray-500">
-                  Không có suất chiếu sắp tới
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {showtimes.map((showtime) => {
-                    const movie = showtime.movie || movies.find(m => m.id === showtime.movie_id)
-                    const moviePoster = movie?.poster_url || ''
-                    const movieTitle = movie?.title || ''
-                    const movieDuration = movie?.duration
-                    const movieUrl = movie?.trailer_url || movie?.url || ''
-
-                    return (
-                      <div
-                        key={showtime.id}
-                        onClick={() => handleShowtimeSelect(showtime)}
-                        className="bg-white border-2 border-gray-200 rounded-xl p-5 hover:border-blue-500 hover:shadow-xl cursor-pointer transition-all duration-200 transform hover:-translate-y-1"
-                      >
-                        <div className="flex gap-5">
-                          {moviePoster ? (
-                            <img
-                              src={moviePoster}
-                              alt={movieTitle || 'Movie poster'}
-                              className="w-28 h-40 object-cover rounded-lg flex-shrink-0 shadow-md"
-                              onError={(e) => {
-                                e.target.style.display = 'none'
-                              }}
-                            />
-                          ) : (
-                            <div className="w-28 h-40 bg-gradient-to-br from-gray-200 to-gray-300 rounded-lg flex-shrink-0 flex items-center justify-center shadow-md">
-                              <FaFilm className="text-gray-400 text-4xl" />
-                            </div>
-                          )}
-                          <div className="flex-1 flex flex-col justify-between">
-                            <div>
-                              <h3 className="font-bold text-xl mb-3 text-gray-900 line-clamp-2">
-                                {movieTitle || 'Đang cập nhật'}
-                              </h3>
-                              <div className="space-y-2">
-                                <div className="flex items-center gap-2 text-sm text-gray-700">
-                                  <span className="font-semibold text-blue-600 min-w-[90px]">Giờ chiếu:</span>
-                                  <span className="font-medium">{formatDateTime(showtime.start_time)}</span>
-                                </div>
-                                <div className="flex items-center gap-2 text-sm text-gray-700">
-                                  <span className="font-semibold text-blue-600 min-w-[90px]">Phòng:</span>
-                                  <span className="font-medium">{showtime.room?.name}</span>
-                                  <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs font-semibold">
-                                    {showtime.format?.toUpperCase()}
-                                  </span>
-                                </div>
-                                {movieDuration && (
-                                  <div className="flex items-center gap-2 text-sm text-gray-700">
-                                    <span className="font-semibold text-blue-600 min-w-[90px]">Thời lượng:</span>
-                                    <span className="font-medium">{movieDuration} phút</span>
-                                  </div>
-                                )}
-                                {movieUrl && (
-                                  <div className="flex items-start gap-2 text-sm text-gray-700">
-                                    <span className="font-semibold text-blue-600 min-w-[90px]">Trailer:</span>
-                                    <a
-                                      href={movieUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="text-blue-600 hover:text-blue-800 hover:underline truncate flex-1 font-medium"
-                                      title={movieUrl}
-                                    >
-                                      {movieUrl}
-                                    </a>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {step === 2 && selectedShowtime && (
-          <div className="space-y-6">
-            <button
-              onClick={() => {
-                setStep(1)
-                setSelectedSeats([])
-                setSeats([])
-              }}
-              className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors font-medium"
-            >
-              <FaArrowLeft />
-              Quay lại chọn suất chiếu
-            </button>
-
-            <div className="bg-white rounded-xl shadow-lg p-6">
-              <div className="mb-6 pb-6 border-b">
-                <h2 className="text-2xl font-bold mb-4 text-gray-900 flex items-center gap-2">
-                  <FaCouch className="text-blue-600" />
-                  Chọn ghế
-                </h2>
-                <div className="bg-blue-50 rounded-lg p-4 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-blue-700 min-w-[100px]">Phim:</span>
-                    <span className="text-sm font-bold text-gray-900">{selectedShowtime?.movie?.title || getMovieTitle(selectedShowtime?.movie_id)}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-blue-700 min-w-[100px]">Suất chiếu:</span>
-                    <span className="text-sm font-medium text-gray-900">{formatDateTime(selectedShowtime.start_time)}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-blue-700 min-w-[100px]">Phòng:</span>
-                    <span className="text-sm font-medium text-gray-900">{room?.name}</span>
-                  </div>
-                </div>
-              </div>
-
-              <SeatGrid
-                seats={seats}
-                selectedSeats={selectedSeats}
-                lockedSeats={lockedSeats}
-                bookedSeats={bookedSeats}
-                onSeatClick={handleSeatSelect}
-                colorScheme="client"
-                interactive={availabilityReady&&!loading}
-                showScreen={true}
-                showEntrance={true}
-                showLegend={true}
-              />
-
-              {selectedSeats.length > 0 && (
-                <div className="border-t pt-6">
-                  <div className="flex justify-between items-center mb-4">
-                    <div>
-                      <p className="text-sm text-gray-600">Ghế đã chọn:</p>
-                      <p className="font-semibold">
-                        {selectedSeats.map(s => `${s.row_number}${s.seat_number}`).join(', ')}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm text-gray-600">Tổng tiền:</p>
-                      <p className="text-2xl font-bold text-green-600">
-                        {formatCurrency(calculateTotal())}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={handleConfirmBooking}
-                    disabled={loading || !availabilityReady || selectedSeats.length === 0}
-                    className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
-                  >
-                    {loading ? (
-                      <>
-                        <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
-                        <span>Đang xử lý...</span>
-                      </>
-                    ) : (
-                      <>
-                        <FaCheck />
-                        <span>Xác nhận bán vé</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+  if(result){
+    const b=result.booking
+    return <AdminLayout><div className="max-w-4xl mx-auto bg-white rounded-2xl shadow p-8 text-center">
+      <FaCheckCircle className="mx-auto text-6xl text-green-600 mb-4"/>
+      <h1 className="text-3xl font-bold text-gray-900 mb-6">Bán vé thành công!</h1>
+      <div className="text-left bg-blue-50 rounded-xl p-5 space-y-2">
+        <p><b>Rạp:</b> {b.branch_code} – {b.branch_name}</p>
+        <p><b>Mã đặt vé:</b> {b.id}</p><p><b>Phim:</b> {result.showtime?.movie?.title}</p>
+        <p><b>Suất chiếu:</b> {formatDateTime(result.showtime?.start_time)}</p>
+        <p><b>Phòng:</b> {result.room?.room_number}</p>
+        <p><b>Ghế:</b> {(result.seats||[]).map(s=>s.row_number+s.seat_number).join(', ')}</p>
+        <p className="text-xl text-green-700"><b>Tổng tiền:</b> {formatCurrency(b.total_amount)}</p>
       </div>
-    </AdminLayout>
-  )
+      <ConcessionReceipt bookingId={b.id} light/>
+      <div className="flex justify-center gap-3 mt-6">
+        <button className="bg-green-600 text-white px-5 py-3 rounded-lg flex gap-2 items-center" onClick={()=>navigate('/admin/ticket-search?bookingId='+encodeURIComponent(b.id))}><FaTicketAlt/> Xuất / In vé</button>
+        <button className="bg-blue-600 text-white px-5 py-3 rounded-lg" onClick={()=>{changeBranch(b.branch_id);setRefreshBranches(n=>n+1);navigate('/admin/box-office',{replace:true,state:null})}}>Bán vé mới</button>
+      </div>
+    </div></AdminLayout>
+  }
+
+  return <AdminLayout><div className="space-y-6">
+    <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl shadow p-6">
+      <h1 className="text-3xl font-bold mb-2">Bán vé tại quầy</h1>
+      <p>Chọn chi nhánh, suất chiếu và ghế cho khách hàng.</p>
+    </div>
+    <div className="bg-white rounded-xl shadow p-5">
+      <label htmlFor="pos-branch" className="block font-bold mb-2">Chi nhánh làm việc</label>
+      <div className="flex flex-wrap gap-3">
+        <select id="pos-branch" value={branchId} disabled={branchLoading||loading} onChange={e=>changeBranch(e.target.value)} className="border rounded-lg p-3 min-w-[260px]">
+          <option value="">Chọn chi nhánh</option>
+          {branches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
+        </select>
+        <button disabled={branchLoading||loading} onClick={()=>{changeBranch('');setRefreshBranches(n=>n+1)}} className="border rounded-lg px-4 py-3 disabled:opacity-50">Làm mới phân công</button>
+      </div>
+      {branchLoading?<p className="mt-2 text-gray-500">Đang kiểm tra quyền chi nhánh…</p>:branchError?<p role="alert" className="mt-2 text-red-700">{branchError}</p>:branches.length===0?<p className="mt-2 text-amber-700">Không có chi nhánh đang mở bán được phân công.</p>:activeBranch?<p className="mt-2 text-blue-700">{activeBranch.address||activeBranch.name}</p>:<p className="mt-2 text-gray-500">Chọn rạp trước khi bán vé.</p>}
+    </div>
+    {error&&<p role="alert" className="bg-red-50 text-red-700 border border-red-200 rounded-lg p-4">{error}</p>}
+    {activeBranch&&!branchLoading&&!detail&&<div className="bg-white rounded-xl shadow p-6">
+      <h2 className="text-xl font-bold mb-4">Suất chiếu sắp tới – {activeBranch.code}</h2>
+      {loading?<p className="text-gray-500">Đang tải lịch chiếu…</p>:!schedule?.showtimes.length?<p className="text-gray-500">Không có suất chiếu khả dụng.</p>:<div className="grid gap-4">
+        {schedule.showtimes.map(st=><button key={st.id} onClick={()=>openShowtime(st)} disabled={loading} className="text-left flex gap-4 border rounded-xl p-4 hover:border-blue-500 disabled:opacity-50">
+          {st.poster_url?<img src={st.poster_url} alt={st.movie_title} className="w-20 h-28 object-cover rounded"/>:<FaFilm className="text-4xl text-gray-400"/>}
+          <div><h3 className="text-lg font-bold">{st.movie_title}</h3><p>{formatDateTime(st.start_time)}</p><p>Phòng {st.room_number} · {st.format} · {formatCurrency(st.base_price)}</p></div>
+        </button>)}
+      </div>}
+      {schedule&&<div className="flex items-center justify-center gap-3 mt-4">
+        <button className="border rounded px-3 py-2 disabled:opacity-50" disabled={loading||page<=1} onClick={()=>setPage(p=>p-1)}>Trước</button>
+        <span>Trang {page} / {Math.max(1,Math.ceil(schedule.total/schedule.size))} · {schedule.total} suất</span>
+        <button className="border rounded px-3 py-2 disabled:opacity-50" disabled={loading||page*schedule.size>=schedule.total} onClick={()=>setPage(p=>p+1)}>Sau</button>
+        <button className="border rounded px-3 py-2" disabled={loading} onClick={()=>setRefreshSchedule(n=>n+1)}>Làm mới</button>
+      </div>}
+    </div>}
+    {detail&&activeBranch&&!branchLoading&&detail.branch_id===branchId&&<div className="bg-white rounded-xl shadow p-6">
+      <button className="flex items-center gap-2 text-blue-700 mb-4" disabled={loading} onClick={backToSchedule}><FaArrowLeft/> Quay lại lịch chiếu</button>
+      <h2 className="text-2xl font-bold mb-2">{detail.movie?.title}</h2>
+      <p className="text-gray-600 mb-4">{detail.branch_code} – {detail.branch_name} · Phòng {detail.room?.room_number} · {formatDateTime(detail.start_time)}</p>
+      {!availabilityReady&&<p role="alert" className="text-amber-700 mb-3">{availabilityError||'Đang kiểm tra ghế…'} <button className="underline" onClick={fetchLockedSeats}>Thử lại</button></p>}
+      <SeatGrid seats={detail.seats} selectedSeats={selected} lockedSeats={lockedSeats} bookedSeats={bookedSeats} onSeatClick={selectSeat} colorScheme="client" interactive={availabilityReady&&!loading} showScreen showEntrance showLegend/>
+      <div className="border-t pt-5 flex flex-wrap justify-between items-center gap-4">
+        <div><p>Ghế: {selected.map(s=>s.row_number+s.seat_number).join(', ')||'Chưa chọn'}</p><p className="font-bold text-xl text-green-700">{formatCurrency(calculateBookingTotal(selected,detail.base_price))}</p></div>
+        <button onClick={confirmBooking} disabled={loading||!availabilityReady||selected.length===0} className="bg-blue-600 text-white px-6 py-3 rounded-lg disabled:opacity-50">{loading?'Đang xử lý…':'Tiếp tục thanh toán'}</button>
+      </div>
+    </div>}
+  </div></AdminLayout>
 }
-
-export default BoxOfficePage
-
