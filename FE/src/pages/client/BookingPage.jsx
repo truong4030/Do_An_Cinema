@@ -34,7 +34,7 @@ const BookingPage = () => {
     seats,
     selectedSeats,
     setSelectedSeats,
-    step === 1 && !loading && !error && showtime?.id===showtimeId,
+    step === 1 && !loading && !error && showtime?.id===showtimeId && (!requestedBranch||showtime.branch_id===requestedBranch),
     showtime?.branch_id||requestedBranch
   )
 
@@ -147,7 +147,7 @@ const BookingPage = () => {
   }
 
   const createBookingForSeats = async (seatsToBook) => {
-    if(submitting.current||!showtime||showtime.id!==showtimeId)return
+    if(submitting.current||!showtime||showtime.id!==showtimeId||(requestedBranch&&showtime.branch_id!==requestedBranch))return
     if (seatsToBook.length === 0) {
       alert('Vui lòng chọn ít nhất một ghế')
       return
@@ -157,6 +157,7 @@ const BookingPage = () => {
     setBusy(true)
     try {
       const available=await cinemaService.availability(showtimeId,showtime.branch_id)
+      if(available.showtime_id!==showtimeId||available.branch_id!==showtime.branch_id)throw new Error('Thông tin rạp không khớp')
       const blocked=new Set([...(available.locked_seat_ids||[]),...(available.booked_seat_ids||[]),...(available.unavailable_seat_ids||[])])
       if(seatsToBook.some(s=>blocked.has(s.id)||s.status!=='AVAILABLE')){
         alert('Một hoặc nhiều ghế không còn khả dụng. Vui lòng chọn lại.')
@@ -182,6 +183,10 @@ const BookingPage = () => {
         fetchBookingData().then()
       } else if (err.response?.data?.error) {
         alert(err.response.data.error)
+        fetchLockedSeats()
+      } else if(err.response?.data?.message){
+        alert(err.response.data.message)
+        fetchLockedSeats()
       } else {
         alert('Có lỗi xảy ra khi tạo booking')
       }
