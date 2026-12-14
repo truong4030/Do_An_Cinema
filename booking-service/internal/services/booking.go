@@ -192,15 +192,20 @@ func applyScope(b *models.Booking,scope bookingScope){
  b.BranchID=scope.BranchID;b.BranchName=scope.BranchName;b.BranchCode=scope.BranchCode;b.BranchAddress=scope.BranchAddress
 }
 
-func (s *BookingService) CreateBooking(ctx context.Context,userID,showtimeID string,seatIDs []string,totalAmount int,bookingType models.BookingType)(*models.Booking,error){
+func (s *BookingService) CreateBooking(ctx context.Context,userID,showtimeID string,seatIDs []string,totalAmount int,bookingType models.BookingType,expectedBranch ...string)(*models.Booking,error){
  if bookingType!=models.BookingTypeOnline&&bookingType!=models.BookingTypeOffline{return nil,ErrInvalidBookingData}
  if len(seatIDs)<1||len(seatIDs)>10{return nil,ErrInvalidBookingData}
  seen:=map[string]bool{}
  for _,id:=range seatIDs{if id==""||seen[id]{return nil,ErrInvalidBookingData};seen[id]=true}
  scope,err:=readSellableScope(ctx,s.db,showtimeID);if err!=nil{return nil,err}
  staff:=bookingType==models.BookingTypeOffline
+ branch:=""
+ if len(expectedBranch)>0{branch=expectedBranch[0]}
+ if staff&&branch==""{return nil,fmt.Errorf("%w: cần chọn chi nhánh bán vé",ErrInvalidBookingData)}
+ if branch!=""&&branch!=scope.BranchID{return nil,ErrBranchAccess}
  permission:="booking_create";if staff{permission="ticket_issue"}
  if err=authorizeBooking(ctx,s.db,userID,scope.BranchID,permission,staff,false);err!=nil{return nil,err}
+ if staff{if err=authorizeBooking(ctx,s.db,userID,scope.BranchID,"payment_process",true,false);err!=nil{return nil,err}}
  if _,err=readPricedSeats(ctx,s.db,showtimeID,scope.RoomID,seatIDs);err!=nil{return nil,err}
  if err=s.checkSeatAvailability(ctx,showtimeID,seatIDs,userID);err!=nil{return nil,err}
  ordered:=append([]string(nil),seatIDs...);sort.Strings(ordered)
@@ -212,7 +217,9 @@ func (s *BookingService) CreateBooking(ctx context.Context,userID,showtimeID str
  if staff{booking.CheckoutStatus="CONFIRMED"}
  err=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
   scope,err:=readSellableScope(ctx,tx,showtimeID);if err!=nil{return err}
+  if branch!=""&&branch!=scope.BranchID{return ErrBranchAccess}
   if err=authorizeBooking(ctx,tx,userID,scope.BranchID,permission,staff,true);err!=nil{return err}
+  if staff{if err=authorizeBooking(ctx,tx,userID,scope.BranchID,"payment_process",true,true);err!=nil{return err}}
   priced,err:=readPricedSeats(ctx,tx,showtimeID,scope.RoomID,ordered);if err!=nil{return err}
   if err=checkDurableSeatClaims(ctx,tx,showtimeID,ordered);err!=nil{return err}
   var total float64
