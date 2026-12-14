@@ -291,6 +291,11 @@ services:
     container_name: analytics-service
     env_file:
       - ./analytics-service/.env
+    environment:
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=cinema_app
     ports:
       - "8087:8087"
     restart: unless-stopped

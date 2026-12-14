@@ -30,6 +30,7 @@ export default function RevenueStatsPage() {
   const [movieData, setMovieData] = useState([])
   const [overallStats, setOverallStats] = useState({})
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [activeTab, setActiveTab] = useState('overview')
   const [dateRange, setDateRange] = useState(getLastMonthsRange(6))
   const [tempDateRange, setTempDateRange] = useState(getLastMonthsRange(6))
@@ -41,12 +42,13 @@ export default function RevenueStatsPage() {
     const loadData = async () => {
       try {
         setLoading(true)
+        setLoadError('')
 
         const groupBy = getGroupByFromDateRange(dateRange.startDate, dateRange.endDate)
 
         const [timeData, movieRevenueData, totalRevenueData] =
           await Promise.all([
-            analyticsService.getRevenueByTime(dateRange.startDate, dateRange.endDate, 1000),
+            analyticsService.getRevenueByTime(dateRange.startDate, dateRange.endDate, 1000, groupBy),
             analyticsService.getRevenueByMovie(dateRange.startDate, dateRange.endDate, 10),
             analyticsService.getTotalRevenue(dateRange.startDate, dateRange.endDate),
           ])
@@ -67,16 +69,11 @@ export default function RevenueStatsPage() {
             }))
             : []
 
-
-        const totalRevenue = totalRevenueData.success ? totalRevenueData.data.total_revenue : 0
-        const totalTickets =
-          movieRevenueData.success && movieRevenueData.data
-            ? movieRevenueData.data.reduce((sum, movie) => sum + movie.total_tickets, 0)
-            : 0
-        const totalBookings =
-          movieRevenueData.success && movieRevenueData.data
-            ? movieRevenueData.data.reduce((sum, movie) => sum + movie.total_bookings, 0)
-            : 0
+        // Ranking is limited to ten films. Use the full period for every KPI.
+        const summary = totalRevenueData.data
+        const totalRevenue = summary.total_revenue
+        const totalTickets = summary.total_tickets
+        const totalBookings = summary.total_bookings
 
         setTimeSeriesData(timeSeriesData)
         setMovieData(movies)
@@ -85,11 +82,13 @@ export default function RevenueStatsPage() {
           totalRevenueFormatted: formatCurrency(totalRevenue),
           totalTickets,
           totalBookings,
-          averageTicketPriceFormatted:
-            totalTickets > 0 ? formatCurrency(totalRevenue / totalTickets) : formatCurrency(0),
+          averageTicketPriceFormatted: formatCurrency(summary.avg_ticket_price),
         })
       } catch (error) {
-        console.error('Error loading revenue data:', error)
+        setTimeSeriesData([])
+        setMovieData([])
+        setOverallStats({})
+        setLoadError(error.response?.data?.message || 'Không tải được báo cáo. Vui lòng thử lại.')
       } finally {
         setLoading(false)
       }
@@ -184,6 +183,7 @@ export default function RevenueStatsPage() {
 
   return (
     <AdminLayout>
+      {loadError && <p role="alert" className="mb-4 text-red-700">{loadError}</p>}
       <div>
         <div className="mb-8">
           <h2 className="m-0 mb-2 text-3xl font-bold tracking-tight text-gray-900">Doanh Thu</h2>

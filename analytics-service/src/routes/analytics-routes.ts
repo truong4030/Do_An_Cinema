@@ -1,111 +1,53 @@
-import { Router, Request, Response } from 'express'
-import analyticsService from '../services/analytics-service.js'
-import { AnalyticsFilters } from '../types/index.js'
+import { Router, type RequestHandler } from 'express'
+import database from '../config/database'
+import { queryReport, revenueReports, type Report } from '../services/analytics-service'
+import { authenticatedUser, reportBranches, ReportError } from '../services/report-access'
+import { parseFilters } from '../services/report-filters'
 
 const router = Router()
 
-const parseFilters = (query: any): AnalyticsFilters => {
-    return {
-        start_date: query.start_date,
-        end_date: query.end_date,
-        movie_id: query.movie_id,
-        showtime_id: query.showtime_id,
-        genre: query.genre,
-        status: query.status,
-        booking_type: query.booking_type,
-        limit: query.limit ? parseInt(query.limit) : undefined,
-        offset: query.offset ? parseInt(query.offset) : undefined,
+function handle(report: Report): RequestHandler {
+    return async (req, res) => {
+        res.set('Cache-Control', 'private, no-store')
+        try {
+            const userId = authenticatedUser(req.headers.authorization)
+            const filters = parseFilters(req.query, report)
+            const db = await database.getPool().connect()
+            try {
+                await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
+                await db.query("SET LOCAL statement_timeout = '7s'")
+                const scope = await reportBranches(db, userId, filters.branch)
+                const branchIds = scope.map((b) => b.id)
+                const data =
+                    report === 'branches'
+                        ? scope
+                        : await queryReport(db, report, branchIds, filters)
+                await db.query('COMMIT')
+                res.json({
+                    success: true,
+                    data,
+                    meta: { branch_ids: branchIds, timezone: 'Asia/Ho_Chi_Minh', currency: 'VND' },
+                })
+            } catch (error) {
+                await db.query('ROLLBACK')
+                throw error
+            } finally {
+                db.release()
+            }
+        } catch (error) {
+            if (error instanceof ReportError) {
+                res.status(error.status).json({ success: false, message: error.message })
+            } else {
+                console.error('Analytics query failed', report, (error as { code?: string }).code)
+                res.status(500).json({ success: false, message: 'Không tải được dữ liệu thống kê' })
+            }
+        }
     }
 }
 
-router.get('/revenue/time', async (req: Request, res: Response) => {
-    try {
-        const filters = parseFilters(req.query)
-        const data = await analyticsService.getRevenueByTime(filters)
-
-        res.json({
-            success: true,
-            data,
-        })
-    } catch (error) {
-        console.error('Error fetching revenue by time:', error)
-        res.status(500).json({
-            success: false,
-            message: 'Failed to fetch revenue by time',
-        })
-    }
-})
-
-router.get('/revenue/by-movie', async (req: Request, res: Response) => {
-    try {
-        const filters = parseFilters(req.query)
-        const data = await analyticsService.getRevenueByMovie(filters)
-
-        res.json({
-            success: true,
-            data,
-        })
-    } catch (error) {
-        console.error('Error fetching revenue by movie:', error)
-        res.status(500).json({
-            success: false,
-            message: 'Failed to fetch revenue by movie',
-        })
-    }
-})
-
-router.get('/revenue/by-showtime', async (req: Request, res: Response) => {
-    try {
-        const filters = parseFilters(req.query)
-        const data = await analyticsService.getRevenueByShowtime(filters)
-
-        res.json({
-            success: true,
-            data,
-        })
-    } catch (error) {
-        console.error('Error fetching revenue by showtime:', error)
-        res.status(500).json({
-            success: false,
-            message: 'Failed to fetch revenue by showtime',
-        })
-    }
-})
-
-router.get('/revenue/by-genre', async (req: Request, res: Response) => {
-    try {
-        const filters = parseFilters(req.query)
-        const data = await analyticsService.getRevenueByGenre(filters)
-
-        res.json({
-            success: true,
-            data,
-        })
-    } catch (error) {
-        console.error('Error fetching revenue by genre:', error)
-        res.status(500).json({
-            success: false,
-            message: 'Failed to fetch revenue by genre',
-        })
-    }
-})
-
-router.get('/revenue/total', async (req: Request, res: Response) => {
-    try {
-        const filters = parseFilters(req.query)
-        const data = await analyticsService.getTotalRevenueSummary(filters)
-
-        res.json({
-            success: true,
-            data,
-        })
-    } catch (error) {
-        console.error('Error fetching total revenue:', error)
-        res.status(500).json({
-            success: false,
-            message: 'Failed to fetch total revenue',
-        })
-    }
-})
+router.get('/branches', handle('branches'))
+router.get('/inventory', handle('inventory'))
+router.get('/occupancy', handle('occupancy'))
+for (const report of revenueReports) router.get('/revenue/' + report, handle(report))
 
 export default router

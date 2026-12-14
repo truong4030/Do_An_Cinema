@@ -59,14 +59,15 @@ export default function DashboardPage() {
 
       setWeekRange(thisWeek)
 
-      const [thisWeekMovies, prevWeekMovies, dailyRevenue, movieStatsData] = await Promise.all([
-        analyticsService.getRevenueByMovie(thisWeek.startDate, thisWeek.endDate, 100),
-        analyticsService.getRevenueByMovie(prevWeek.startDate, prevWeek.endDate, 100),
+      const [thisWeekMovies, current, previous, dailyRevenue, movieStatsData] = await Promise.all([
+        analyticsService.getRevenueByMovie(thisWeek.startDate, thisWeek.endDate, 5),
+        analyticsService.getTotalRevenue(thisWeek.startDate, thisWeek.endDate),
+        analyticsService.getTotalRevenue(prevWeek.startDate, prevWeek.endDate),
         analyticsService.getRevenueByTime(thisWeek.startDate, thisWeek.endDate, 7),
         movieService.getMovieStats(),
       ])
 
-      processMetrics(thisWeekMovies, prevWeekMovies, dailyRevenue, movieStatsData)
+      processMetrics(thisWeekMovies, current.data, previous.data, dailyRevenue, movieStatsData)
     } catch (err) {
       console.error('Error fetching dashboard data:', err)
       setError('Failed to load dashboard data')
@@ -75,47 +76,20 @@ export default function DashboardPage() {
     }
   }
 
-  const processMetrics = (thisWeekMovies, prevWeekMovies, dailyRevenue, movieStatsData) => {
-    const thisWeekData =
-      thisWeekMovies.success && thisWeekMovies.data
-        ? thisWeekMovies.data.reduce(
-            (acc, m) => ({
-              revenue: acc.revenue + m.total_revenue,
-              tickets: acc.tickets + m.total_tickets,
-              bookings: acc.bookings + m.total_bookings,
-            }),
-            { revenue: 0, tickets: 0, bookings: 0 }
-          )
-        : { revenue: 0, tickets: 0, bookings: 0 }
-
-    const prevWeekData =
-      prevWeekMovies.success && prevWeekMovies.data
-        ? prevWeekMovies.data.reduce(
-            (acc, m) => ({
-              revenue: acc.revenue + m.total_revenue,
-              tickets: acc.tickets + m.total_tickets,
-              bookings: acc.bookings + m.total_bookings,
-            }),
-            { revenue: 0, tickets: 0, bookings: 0 }
-          )
-        : { revenue: 0, tickets: 0, bookings: 0 }
-
-    const avgPrice = thisWeekData.tickets > 0 ? thisWeekData.revenue / thisWeekData.tickets : 0
-    const prevAvgPrice = prevWeekData.tickets > 0 ? prevWeekData.revenue / prevWeekData.tickets : 0
-
+  const processMetrics = (thisWeekMovies, current, previous, dailyRevenue, movieStatsData) => {
     setMetrics({
-      revenue: thisWeekData.revenue,
-      tickets: thisWeekData.tickets,
-      bookings: thisWeekData.bookings,
-      avgPrice,
-      prevRevenue: prevWeekData.revenue,
-      prevTickets: prevWeekData.tickets,
-      prevBookings: prevWeekData.bookings,
-      prevAvgPrice,
-      revenueChange: calculateChange(thisWeekData.revenue, prevWeekData.revenue),
-      ticketsChange: calculateChange(thisWeekData.tickets, prevWeekData.tickets),
-      bookingsChange: calculateChange(thisWeekData.bookings, prevWeekData.bookings),
-      avgPriceChange: calculateChange(avgPrice, prevAvgPrice),
+      revenue: current.total_revenue,
+      tickets: current.total_tickets,
+      bookings: current.total_bookings,
+      avgPrice: current.avg_ticket_price,
+      prevRevenue: previous.total_revenue,
+      prevTickets: previous.total_tickets,
+      prevBookings: previous.total_bookings,
+      prevAvgPrice: previous.avg_ticket_price,
+      revenueChange: calculateChange(current.total_revenue, previous.total_revenue),
+      ticketsChange: calculateChange(current.total_tickets, previous.total_tickets),
+      bookingsChange: calculateChange(current.total_bookings, previous.total_bookings),
+      avgPriceChange: calculateChange(current.avg_ticket_price, previous.avg_ticket_price),
     })
 
     if (thisWeekMovies.success && thisWeekMovies.data) {

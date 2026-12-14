@@ -1,12 +1,11 @@
 import apiClient from './apiClient'
 
 const analyticsService = {
-  getRevenueByTime: async (startDate, endDate, limit = 100) => {
-    const adjustedEndDate = new Date(endDate)
-    adjustedEndDate.setDate(adjustedEndDate.getDate() + 1)
+  getRevenueByTime: async (startDate, endDate, limit = 100, groupBy = 'day') => {
     const params = {
       start_date: startDate,
-      end_date: adjustedEndDate.toISOString().split('T')[0],
+      end_date: endDate,
+      group_by: groupBy,
       limit,
     }
 

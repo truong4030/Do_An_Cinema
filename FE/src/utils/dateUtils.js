@@ -1,15 +1,16 @@
+// Calendar arithmetic for reporting always uses the cinema's local day.
+const reportDay = (date) => new Date(formatDateForAPI(date) + 'T12:00:00Z')
+
 export const getWeekRange = (date = new Date()) => {
-  const current = new Date(date)
-  const dayOfWeek = current.getDay()
+  const current = reportDay(date)
+  const dayOfWeek = current.getUTCDay()
 
   const diff = dayOfWeek === 0 ? -6 : 1 - dayOfWeek
   const monday = new Date(current)
-  monday.setDate(current.getDate() + diff)
-  monday.setHours(0, 0, 0, 0)
+  monday.setUTCDate(current.getUTCDate() + diff)
 
   const sunday = new Date(monday)
-  sunday.setDate(monday.getDate() + 6)
-  sunday.setHours(23, 59, 59, 999)
+  sunday.setUTCDate(monday.getUTCDate() + 6)
 
   return {
     startDate: formatDateForAPI(monday),
@@ -23,8 +24,8 @@ export const getWeekRange = (date = new Date()) => {
  * @returns {Object} { startDate: 'YYYY-MM-DD', endDate: 'YYYY-MM-DD' }
  */
 export const getPreviousWeekRange = (date = new Date()) => {
-  const current = new Date(date)
-  current.setDate(current.getDate() - 7)
+  const current = reportDay(date)
+  current.setUTCDate(current.getUTCDate() - 7)
   return getWeekRange(current)
 }
 
@@ -34,7 +35,7 @@ export const getPreviousWeekRange = (date = new Date()) => {
  * @returns {string} YYYY-MM-DD
  */
 export const formatDateForAPI = (date) => {
-  return date.toISOString().split('T')[0]
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(date)
 }
 
 /**
@@ -61,7 +62,7 @@ export const getWeekDisplayString = (startDate, endDate) => {
  */
 export const getDayName = (dateStr) => {
   const date = new Date(dateStr)
-  return date.toLocaleDateString('en-US', { weekday: 'short' })
+  return date.toLocaleDateString('en-US', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'short' })
 }
 
 /**
@@ -157,10 +158,9 @@ export const getDurationInDays = (startDate, endDate) => {
  * @returns {Object} { startDate: 'YYYY-MM-DD', endDate: 'YYYY-MM-DD' }
  */
 export const getLastDaysRange = (days, referenceDate = new Date()) => {
-  const endDate = new Date(referenceDate)
-  endDate.setDate(endDate.getDate() + 1)
-  const startDate = new Date(referenceDate)
-  startDate.setDate(startDate.getDate() - days)
+  const endDate = reportDay(referenceDate)
+  const startDate = new Date(endDate)
+  startDate.setUTCDate(startDate.getUTCDate() - days + 1)
 
   return {
     startDate: formatDateForAPI(startDate),
@@ -175,10 +175,11 @@ export const getLastDaysRange = (days, referenceDate = new Date()) => {
  * @returns {Object} { startDate: 'YYYY-MM-DD', endDate: 'YYYY-MM-DD' }
  */
 export const getLastMonthsRange = (months, referenceDate = new Date()) => {
-  const endDate = new Date(referenceDate)
-  endDate.setDate(endDate.getDate() + 1)
-  const startDate = new Date(referenceDate)
-  startDate.setMonth(startDate.getMonth() - months)
+  const endDate = reportDay(referenceDate)
+  const startDate = new Date(endDate)
+  const day = startDate.getUTCDate()
+  startDate.setUTCMonth(startDate.getUTCMonth() - months + 1, 0)
+  startDate.setUTCDate(Math.min(day, startDate.getUTCDate()) + 1)
 
   return {
     startDate: formatDateForAPI(startDate),
@@ -193,15 +194,7 @@ export const getLastMonthsRange = (months, referenceDate = new Date()) => {
  * @returns {Object} { startDate: 'YYYY-MM-DD', endDate: 'YYYY-MM-DD' }
  */
 export const getLastYearsRange = (years, referenceDate = new Date()) => {
-  const endDate = new Date(referenceDate)
-  endDate.setDate(endDate.getDate() + 1)
-  const startDate = new Date(referenceDate)
-  startDate.setFullYear(startDate.getFullYear() - years)
-
-  return {
-    startDate: formatDateForAPI(startDate),
-    endDate: formatDateForAPI(endDate),
-  }
+  return getLastMonthsRange(years * 12, referenceDate)
 }
 
 export const getGroupByFromDateRange = (startDate, endDate) => {
@@ -219,11 +212,11 @@ export const formatPeriodDisplayName = (date, groupBy) => {
   const dateObj = new Date(date)
 
   if (groupBy === 'year') {
-    return dateObj.toLocaleDateString('vi-VN', { year: 'numeric' })
+    return dateObj.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric' })
   } else if (groupBy === 'month') {
-    return dateObj.toLocaleDateString('vi-VN', { month: 'short', year: 'numeric' })
+    return dateObj.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', month: 'short', year: 'numeric' })
   } else {
-    return dateObj.toLocaleDateString('vi-VN', { day: 'numeric', month: 'short' })
+    return dateObj.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'short' })
   }
 }
 
@@ -243,14 +236,7 @@ export const groupRevenueData = (dailyData, groupBy) => {
   const grouped = new Map()
 
   dailyData.forEach(item => {
-    const date = new Date(item.time_period)
-    let key
-
-    if (groupBy === 'year') {
-      key = date.getFullYear().toString()
-    } else if (groupBy === 'month') {
-      key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-    }
+    const key = item.time_period.slice(0, groupBy === 'year' ? 4 : 7)
 
     if (!grouped.has(key)) {
       grouped.set(key, {
