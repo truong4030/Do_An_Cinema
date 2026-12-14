@@ -51,6 +51,12 @@ func readPreparation(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
  var promoted struct{Promoted bool; PromotedAt *time.Time}
  if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL) AS promoted,(SELECT completed_at FROM cinema_branch_promotions WHERE branch_id=?) AS promoted_at",b.ID,b.ID).Scan(ctx,&promoted);err!=nil{return d,err}
  d.Promoted,d.PromotedAt=promoted.Promoted,promoted.PromotedAt
+ if d.Promoted{
+  if err:=tx.NewRaw("SELECT count(*) FROM showtimes st JOIN rooms r ON r.id=st.room_id WHERE r.branch_id=? AND st.status='PREPARED' AND st.start_time>now()",b.ID).Scan(ctx,&d.FutureShowtimes);err!=nil{return d,err}
+  // The original setup remains historical; operational readiness now uses physical rows.
+  if err:=tx.NewRaw("SELECT unnest(cinema_activation_blockers(?))",b.ID).Scan(ctx,&d.Blockers);err!=nil{return d,err}
+  return d,nil
+ }
  if d.Rooms==0{d.Blockers=append(d.Blockers,"Chưa khởi tạo phòng chiếu.")}
  if d.FutureShowtimes==0{d.Blockers=append(d.Blockers,"Chưa có suất chiếu tương lai.")}
  checks:=[]struct{sql,message string}{
