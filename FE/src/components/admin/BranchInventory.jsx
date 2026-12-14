@@ -9,6 +9,7 @@ export default function BranchInventory({branch}){
  const [data,setData]=useState(null),[selected,setSelected]=useState(null),[form,setForm]=useState(null)
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0)
  const draft=branch.status==='DRAFT'
+ const editable=branch.code!=='HQ001'
  useEffect(()=>{
   let live=true
   setData(null);setError('')
@@ -20,22 +21,22 @@ export default function BranchInventory({branch}){
   e.preventDefault()
   const price=Number(form.price),stock=Number(form.stock)
   if(form.price===''||form.stock===''||!Number.isInteger(price)||price<1||price>10000000||!Number.isInteger(stock)||stock<0||stock>1000000||!form.reason.trim()){setError('Nhập giá, số lượng và lý do hợp lệ.');return}
-  if(!window.confirm('Cập nhật kho chuẩn bị của '+branch.name+'?'))return
+  if(!window.confirm('Cập nhật kho của '+branch.name+'?'))return
   setBusy(true);setError('');setNotice('')
   try{await cinemaService.saveInventory(branch.id,selected.id,{...form,price,stock});setSelected(null);setForm(null);setNotice('Đã lưu kho riêng của chi nhánh.');setReload(n=>n+1)}
   catch(e){setError(errorText(e))}
   finally{setBusy(false)}
  }
  return <section className="bg-white border rounded-xl p-5 space-y-3">
-  <h2 className="font-bold text-lg">{draft?'Thiết lập kho bỏng nước':'Kho bỏng nước HQ001'}</h2>
-  <p className="text-sm text-gray-600">{draft?'Giá và tồn kho riêng. Sản phẩm chưa cấu hình có số lượng 0; giá gợi ý từ danh mục chung. Chưa cho khách đặt hàng.':'Số liệu kho đang bán. Chỉnh sửa tại trang quản lý bỏng nước hiện hữu.'}</p>
-  {!draft&&<Link to="/admin/concessions" className="text-blue-700 underline">Quản lý kho HQ001</Link>}
+  <h2 className="font-bold text-lg">{draft?'Thiết lập kho bỏng nước':'Kho bỏng nước '+branch.code}</h2>
+  <p className="text-sm text-gray-600">{draft?'Giá và tồn kho riêng. Sản phẩm chưa cấu hình có số lượng 0; giá gợi ý từ danh mục chung. Chưa cho khách đặt hàng.':(editable?'Kho đang bán của riêng chi nhánh. Tải lại trước khi điều chỉnh.':'Số liệu kho đang bán. Chỉnh sửa tại trang quản lý bỏng nước hiện hữu.')}</p>
+  {!editable&&<Link to="/admin/concessions" className="text-blue-700 underline">Quản lý kho HQ001</Link>}
   {error&&<p role="alert" className="bg-red-50 text-red-700 p-2">{error}</p>}
   {notice&&<p role="status" className="bg-green-50 text-green-800 p-2">{notice}</p>}
   <button type="button" disabled={busy} className="text-blue-700 underline" onClick={()=>{setSelected(null);setForm(null);setReload(n=>n+1)}}>Tải lại kho</button>
   {!data&&!error&&<p>Đang tải kho…</p>}
-  {data&&<><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Sản phẩm</th><th>Giá</th><th>Số lượng</th><th>Trạng thái</th>{draft&&<th>Thao tác</th>}</tr></thead><tbody>{data.products.map(p=><tr key={p.id} className="border-t"><td className="py-3">{p.name}</td><td>{money(p.price)}</td><td>{p.stock}</td><td>{!p.configured?'Chưa thiết lập':p.enabled?(draft?'Dự kiến bán':'Đang bán'):'Tắt'}</td>{draft&&<td><button type="button" disabled={busy} className="text-blue-700 underline" onClick={()=>select(p)}>Điều chỉnh</button></td>}</tr>)}</tbody></table></div>
-  {draft&&selected&&<form onSubmit={save} className="border rounded-lg p-3 space-y-3"><h3 className="font-semibold">{selected.name}</h3><div className="grid md:grid-cols-2 gap-3"><label>Giá bán (VNĐ)<input className={field} type="number" min="1" max="10000000" required value={form.price} onChange={e=>setForm(p=>({...p,price:e.target.value}))}/></label><label>Tồn kho chuẩn bị<input className={field} type="number" min="0" max="1000000" required value={form.stock} onChange={e=>setForm(p=>({...p,stock:e.target.value}))}/></label></div><label><input type="checkbox" checked={form.enabled} onChange={e=>setForm(p=>({...p,enabled:e.target.checked}))}/> Dự kiến kinh doanh khi chi nhánh được mở bán</label><label className="block">Lý do điều chỉnh<input className={field} maxLength={250} required value={form.reason} onChange={e=>setForm(p=>({...p,reason:e.target.value}))}/></label><button disabled={busy} className="bg-blue-600 text-white rounded px-4 py-2 disabled:opacity-50">Lưu kho chi nhánh</button></form>}
-  {draft&&<details><summary className="cursor-pointer font-semibold">Nhật ký điều chỉnh (100 mục gần nhất)</summary><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Thời gian</th><th>Sản phẩm</th><th>Tồn trước → sau</th><th>Giá trước → sau</th><th>Người thực hiện / lý do</th></tr></thead><tbody>{data.logs.map(l=><tr key={l.id} className="border-t"><td className="py-2">{new Date(l.created_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</td><td>{l.product_name}</td><td>{l.old_stock} → {l.new_stock}</td><td>{l.old_price==null?'—':money(l.old_price)} → {money(l.new_price)}</td><td>{l.actor_name} · {l.reason}</td></tr>)}</tbody></table></div></details>}</>}
+  {data&&<><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Sản phẩm</th><th>Giá</th><th>Số lượng</th><th>Trạng thái</th>{editable&&<th>Thao tác</th>}</tr></thead><tbody>{data.products.map(p=><tr key={p.id} className="border-t"><td className="py-3">{p.name}</td><td>{money(p.price)}</td><td>{p.stock}</td><td>{!p.configured?'Chưa thiết lập':p.enabled?(draft?'Dự kiến bán':'Đang bán'):'Tắt'}</td>{editable&&<td><button type="button" disabled={busy} className="text-blue-700 underline" onClick={()=>select(p)}>Điều chỉnh</button></td>}</tr>)}</tbody></table></div>
+  {editable&&selected&&<form onSubmit={save} className="border rounded-lg p-3 space-y-3"><h3 className="font-semibold">{selected.name}</h3><div className="grid md:grid-cols-2 gap-3"><label>Giá bán (VNĐ)<input className={field} type="number" min="1" max="10000000" required value={form.price} onChange={e=>setForm(p=>({...p,price:e.target.value}))}/></label><label>Tồn kho<input className={field} type="number" min="0" max="1000000" required value={form.stock} onChange={e=>setForm(p=>({...p,stock:e.target.value}))}/></label></div><label><input type="checkbox" checked={form.enabled} onChange={e=>setForm(p=>({...p,enabled:e.target.checked}))}/> {draft?'Dự kiến kinh doanh khi chi nhánh được mở bán':'Cho phép bán tại chi nhánh'}</label><label className="block">Lý do điều chỉnh<input className={field} maxLength={250} required value={form.reason} onChange={e=>setForm(p=>({...p,reason:e.target.value}))}/></label><button disabled={busy} className="bg-blue-600 text-white rounded px-4 py-2 disabled:opacity-50">Lưu kho chi nhánh</button></form>}
+  {editable&&<details><summary className="cursor-pointer font-semibold">Nhật ký điều chỉnh (100 mục gần nhất)</summary><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Thời gian</th><th>Sản phẩm</th><th>Tồn trước → sau</th><th>Giá trước → sau</th><th>Người thực hiện / lý do</th></tr></thead><tbody>{data.logs.map(l=><tr key={l.id} className="border-t"><td className="py-2">{new Date(l.created_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</td><td>{l.product_name}</td><td>{l.old_stock} → {l.new_stock}</td><td>{l.old_price==null?'—':money(l.old_price)} → {money(l.new_price)}</td><td>{l.actor_name} · {l.reason}</td></tr>)}</tbody></table></div></details>}</>}
  </section>
 }
