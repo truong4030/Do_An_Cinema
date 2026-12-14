@@ -1,63 +1,40 @@
 import apiClient from './apiClient'
 
-const analyticsService = {
-  getRevenueByTime: async (startDate, endDate, limit = 100, groupBy = 'day') => {
-    const params = {
-      start_date: startDate,
-      end_date: endDate,
-      group_by: groupBy,
-      limit,
-    }
-
-    const response = await apiClient.get('/analytics/revenue/time', { params })
-    return response.data
-  },
-
-  getRevenueByMovie: async (startDate, endDate, limit = 50) => {
-    const params = {
-      start_date: startDate,
-      end_date: endDate,
-      limit,
-    }
-
-    const response = await apiClient.get('/analytics/revenue/by-movie', { params })
-    return response.data
-  },
-
-  getRevenueByGenre: async (startDate, endDate) => {
-    const params = {
-      start_date: startDate,
-      end_date: endDate,
-    }
-
-    const response = await apiClient.get('/analytics/revenue/by-genre', { params })
-    return response.data
-  },
-
-  getTotalRevenue: async (startDate, endDate) => {
-    const params = {
-      start_date: startDate,
-      end_date: endDate,
-    }
-
-    const response = await apiClient.get('/analytics/revenue/total', { params })
-    return response.data
-  },
-
-  getRevenueByShowtime: async (startDate, endDate, movieId = null, limit = 100) => {
-    const params = {
-      start_date: startDate,
-      end_date: endDate,
-      limit,
-    }
-
-    if (movieId) {
-      params.movie_id = movieId
-    }
-
-    const response = await apiClient.get('/analytics/revenue/by-showtime', { params })
-    return response.data
-  },
+export async function getReportBranches(signal) {
+  const { data } = await apiClient.get('/analytics/branches', { signal })
+  if (!data?.success || !Array.isArray(data.data) || !data.data.length) {
+    throw new Error('Không có chi nhánh để xem báo cáo.')
+  }
+  return data.data
 }
 
-export default analyticsService
+// Keep the dates and branch on every drill-down. Stock is a current snapshot.
+export async function getReport(scope, report, options = {}, signal) {
+  const { branchId, branchIds, startDate, endDate, channel, method } = scope
+  const revenue = report !== 'inventory' && report !== 'occupancy'
+  const params = { ...options }
+  if (branchId) params.branch_id = branchId
+  if (report !== 'inventory') {
+    params.start_date = startDate
+    params.end_date = endDate
+  }
+  if (revenue && channel) params.booking_type = channel
+  if (revenue && method) params.payment_method = method
+
+  const path = revenue ? '/analytics/revenue/' : '/analytics/'
+  const { data } = await apiClient.get(path + report, { params, signal })
+  const served = data?.meta?.branch_ids
+  const expected = branchId ? [branchId] : branchIds
+  if (!Array.isArray(served) || served.length !== expected.length || expected.some(id => !served.includes(id))) {
+    throw new Error('Phạm vi chi nhánh đã thay đổi. Hãy làm mới báo cáo.')
+  }
+  if (!data.success || (report === 'total' ? !data.data : !Array.isArray(data.data))) {
+    throw new Error('Dữ liệu báo cáo không hợp lệ.')
+  }
+  // Charts request complete series. Detail tables paginate independently.
+  if (params.limit === 1000 && data.data.length === 1000 && ['by-branch', 'time'].includes(report)) {
+    const next = { ...options, offset: (options.offset || 0) + params.limit }
+    return data.data.concat(await getReport(scope, report, next, signal))
+  }
+  return data.data
+}

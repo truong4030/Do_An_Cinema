@@ -1,6 +1,24 @@
-# Phase 9A · Báo cáo theo chi nhánh
+# Phase 9A và 9B · Báo cáo theo chi nhánh
 
-Dịch vụ `analytics-service` đọc PostgreSQL của hệ thống đã hoàn thành Phase 8D. Bản cập nhật dùng bảng hiện có, không cần chạy migration hay tạo lại dữ liệu. Hai trang quản trị hiện tại dùng số liệu trong phạm vi mà người đăng nhập được xem. Bộ chọn chi nhánh và màn hình so sánh các rạp thuộc Phase 9B.
+Dịch vụ `analytics-service` đọc PostgreSQL của hệ thống đã hoàn thành Phase 8D. Bản cập nhật dùng bảng hiện có, không cần chạy migration hay tạo lại dữ liệu.
+
+## Sử dụng Dashboard và Doanh thu
+
+- Tại `/admin/dashboard`, chọn rạp ở bên phải tiêu đề **Tổng quan kinh doanh**. Báo cáo hiển thị 7 ngày gần nhất theo giờ Việt Nam, kể cả hôm nay, so với 7 ngày liền trước. Khi kỳ trước chưa có doanh thu, màn hình ghi rõ điều đó. Thống kê kho phim phía cuối trang dùng danh mục chung của chuỗi.
+- Chọn **Tất cả chi nhánh** để so sánh các rạp. Quản lý phụ trách nhiều rạp thấy lựa chọn **Tất cả rạp phụ trách**. Khi tài khoản chỉ được phép xem một rạp, tên rạp đó được chọn sẵn. Bộ chọn trên trang báo cáo hoạt động độc lập với menu **Không gian chi nhánh** ở thanh trên.
+- Bấm tên rạp trên biểu đồ để xem riêng rạp đó. Lựa chọn được lưu trong phiên trình duyệt theo tài khoản rồi kiểm tra lại với danh sách chi nhánh từ máy chủ. Bấm biểu tượng làm mới để cập nhật phân công và số liệu.
+- Chọn **Xem báo cáo chi tiết** để giữ kỳ 7 ngày của Dashboard. Khi vào `/admin/revenue` từ menu **Doanh thu**, kỳ mặc định là 6 tháng. Có thể bấm nhanh một trong các khoảng thời gian hoặc chọn ngày rồi bấm **Áp dụng**. Bộ lọc kênh bán và phương thức thanh toán có hiệu lực ngay.
+
+| Mục | Nội dung |
+| --- | --- |
+| Tổng quan | Tổng tiền, vé, đơn, giá vé trung bình, cơ cấu doanh thu và biểu đồ theo rạp |
+| Chi nhánh | Bảng đối chiếu doanh thu, tiền giảm, số vé và đơn của từng rạp |
+| Thời gian | Biểu đồ và chi tiết theo ngày, tháng hoặc năm, kể cả kỳ bằng 0 |
+| Phim và suất chiếu | Bấm tên phim để mở chi tiết từng suất. Các bảng bổ sung phân loại theo phòng và thể loại phim |
+| Bán hàng | Kênh bán, phương thức thanh toán, sản phẩm đã bán và voucher |
+| Vận hành | Tỷ lệ lấp đầy theo ngày chiếu và tồn kho hiện tại. Hai báo cáo này không lọc theo kênh bán hoặc phương thức thanh toán |
+
+**Đối chiếu nhanh.** Với đơn ví dụ 92.000 đồng ở HQ002, chọn ngày thanh toán, kênh **Tại quầy** và **Tiền mặt**. Nếu kỳ đó chỉ có đơn này thì tổng phải là 92.000 đồng, trong đó 65.000 đồng tiền vé và 27.000 đồng bỏng nước. Khi chuyển sang **Trực tuyến**, đơn này phải biến mất. Nếu mua vé trước, chọn đúng ngày chiếu trong **Vận hành** để thấy ghế đã bán. Có thể xem lại dữ liệu sẵn có mà không cần tạo đơn hay chuyển tiền.
 
 ## Cập nhật từ PowerShell
 

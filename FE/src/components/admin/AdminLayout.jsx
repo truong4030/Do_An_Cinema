@@ -70,7 +70,7 @@ export default function AdminLayout({ children }) {
 
   const hasPermission = (permissionCode) => {
     if (!permissionCode) return true
-    return (["voucher_manage","concession_manage","concession_fulfill","ticket_view","ticket_issue"].includes(permissionCode) && adminUser.role === "admin") || userPermissions.includes(permissionCode)
+    return (["report_view","voucher_manage","concession_manage","concession_fulfill","ticket_view","ticket_issue"].includes(permissionCode) && adminUser.role === "admin") || userPermissions.includes(permissionCode)
   }
 
   const isItemVisible = (item) => {
@@ -181,7 +181,7 @@ export default function AdminLayout({ children }) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50/30 to-gray-50">
       <header className="bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 text-white shadow-lg sticky top-0 z-50 h-16 border-b border-slate-600/50">
-        <div className="px-6 h-full flex items-center">
+        <div className="px-3 sm:px-6 h-full flex items-center">
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-4">
               <button
@@ -206,10 +206,10 @@ export default function AdminLayout({ children }) {
                   <FaFilm className="text-white text-lg" />
                 </div>
                 <div>
-                  <h1 className="text-xl font-bold m-0">
+                  <h1 className="text-base sm:text-xl font-bold m-0">
                     HQ Cinema Admin
                   </h1>
-                  <p className="text-xs text-slate-300 m-0">
+                  <p className="hidden sm:block text-xs text-slate-300 m-0">
                     Hệ thống quản lý rạp chiếu phim
                   </p>
                 </div>
@@ -221,7 +221,7 @@ export default function AdminLayout({ children }) {
                 <option value="" disabled>Không gian chi nhánh</option>
                 {workspaceBranches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
               </select>}
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-white/10 rounded-lg">
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-white/10 rounded-lg max-w-48 truncate">
                 <FaUser className="text-sm text-blue-300" />
                 <span className="text-sm text-white">
                   {adminUser?.name || 'Admin'}
@@ -230,10 +230,11 @@ export default function AdminLayout({ children }) {
               <button
                 type="button"
                 onClick={handleLogout}
+                aria-label="Đăng xuất"
                 className="flex items-center gap-2 bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg text-white cursor-pointer transition-all duration-200 shadow-sm hover:shadow-md text-sm font-medium"
               >
                 <FaSignOutAlt size={16} />
-                <span>Đăng xuất</span>
+                <span className="hidden sm:inline">Đăng xuất</span>
               </button>
             </div>
           </div>
@@ -297,7 +298,7 @@ export default function AdminLayout({ children }) {
         </aside>
 
         <main className="flex-1 min-w-0 min-h-[calc(100vh-4rem)] bg-gray-50">
-          <div className="p-8">
+          <div className="p-4 sm:p-6 xl:p-8">
             <div className="max-w-[1400px] mx-auto">{children}</div>
           </div>
         </main>
