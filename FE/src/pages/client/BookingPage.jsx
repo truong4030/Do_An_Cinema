@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { FaArrowLeft, FaShoppingCart, FaCreditCard } from 'react-icons/fa'
 import Header from '../../components/Header'
 import SeatGrid from '../../components/SeatGrid'
-import { showtimeService } from '../../services/showtimeApi'
+import { cinemaService } from '../../services/cinemaService'
 import { bookingService } from '../../services/bookingService'
 import { getSeatTypeLabel, getSeatPrice, calculateBookingTotal } from '../../constants/seatConstants'
 import { formatPrice } from '../../utils/formatters'
@@ -15,6 +15,10 @@ const BookingPage = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const resumeCheckoutHandled = useRef(false)
+  const detailSequence=useRef(0)
+  const submitting=useRef(false)
+  const [busy,setBusy]=useState(false)
+  const requestedBranch=new URLSearchParams(location.search).get('branch_id')||''
 
   const [movie, setMovie] = useState(null)
   const [showtime, setShowtime] = useState(null)
@@ -25,23 +29,27 @@ const BookingPage = () => {
   const [error, setError] = useState('')
   const [step, setStep] = useState(1)
 
-  const { lockedSeats, bookedSeats } = useLockedSeats(
+  const { lockedSeats, bookedSeats, availabilityReady, availabilityError, fetchLockedSeats } = useLockedSeats(
     showtimeId,
     seats,
     selectedSeats,
     setSelectedSeats,
-    step === 1
+    step === 1 && !loading && !error && showtime?.id===showtimeId,
+    showtime?.branch_id||requestedBranch
   )
 
   useEffect(() => {
+    resumeCheckoutHandled.current=false
+    setSelectedSeats([])
     fetchBookingData().then()
-  }, [showtimeId])
+    return ()=>{detailSequence.current++}
+  }, [showtimeId,requestedBranch])
 
   useEffect(() => {
-    if (!location.state?.resumeCheckout || loading || resumeCheckoutHandled.current) return
+    if (!location.state?.resumeCheckout || loading || error || showtime?.id!==showtimeId || resumeCheckoutHandled.current) return
 
     resumeCheckoutHandled.current = true
-    navigate(location.pathname, { replace: true, state: null })
+    navigate(location.pathname+location.search, { replace: true, state: null })
 
     const savedCheckout = sessionStorage.getItem('pendingBookingCheckout')
     sessionStorage.removeItem('pendingBookingCheckout')
@@ -52,7 +60,7 @@ const BookingPage = () => {
 
     try {
       const checkout = JSON.parse(savedCheckout)
-      if (checkout.showtimeId !== showtimeId || !Array.isArray(checkout.seatIds)) {
+      if (checkout.showtimeId !== showtimeId || (checkout.branchId && checkout.branchId!==showtime.branch_id) || !Array.isArray(checkout.seatIds)) {
         alert('Thông tin đặt vé không hợp lệ. Vui lòng chọn ghế lại.')
         return
       }
@@ -72,32 +80,30 @@ const BookingPage = () => {
       console.error('Error restoring pending booking checkout:', err)
       alert('Không thể khôi phục lựa chọn ghế. Vui lòng chọn lại.')
     }
-  }, [location.pathname, location.state, loading, navigate, seats, showtimeId])
+  }, [location.pathname, location.search, location.state, loading, error, navigate, seats, showtimeId, showtime])
 
   const fetchBookingData = async () => {
+    const seq=++detailSequence.current
+    setLoading(true)
+    setError('')
     try {
-      setLoading(true)
-      
-      const showtimeResponse = await showtimeService.getShowtimeById(showtimeId)
-      if (showtimeResponse.success) {
-        const showtimeData = showtimeResponse.data
-        setShowtime(showtimeData)
-        setMovie(showtimeData.movie)
-        setRoom(showtimeData.room)
-        setSeats(showtimeData.seats || [])
-      } else {
-        setError('Không tìm thấy suất chiếu')
-      }
-    } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
-      console.error('Error fetching booking data:', err)
+      const data=await cinemaService.bookingDetail(showtimeId,requestedBranch)
+      if(seq!==detailSequence.current)return
+      setShowtime(data)
+      setMovie(data.movie)
+      setRoom(data.room)
+      setSeats(data.seats||[])
+    } catch(err){
+      if(seq!==detailSequence.current)return
+      setShowtime(null);setMovie(null);setRoom(null);setSeats([]);setSelectedSeats([])
+      setError(err.response?.data?.message||'Không thể tải suất chiếu. Vui lòng chọn lại rạp.')
     } finally {
-      setLoading(false)
+      if(seq===detailSequence.current)setLoading(false)
     }
   }
 
   const handleSeatClick = (seat) => {
-    if (!isSeatClickable(seat, lockedSeats, bookedSeats)) {
+    if (!availabilityReady || busy || !isSeatClickable(seat, lockedSeats, bookedSeats)) {
       return
     }
 
@@ -125,10 +131,12 @@ const BookingPage = () => {
   }
 
   const handleProceedToPayment = async () => {
+    if(!availabilityReady||busy)return
     const token = localStorage.getItem('token')
     if (!token) {
       sessionStorage.setItem('pendingBookingCheckout', JSON.stringify({
         showtimeId,
+        branchId:showtime.branch_id,
         seatIds: selectedSeats.map((seat) => seat.id),
       }))
       navigate('/login')
@@ -139,12 +147,23 @@ const BookingPage = () => {
   }
 
   const createBookingForSeats = async (seatsToBook) => {
+    if(submitting.current||!showtime||showtime.id!==showtimeId)return
     if (seatsToBook.length === 0) {
       alert('Vui lòng chọn ít nhất một ghế')
       return
     }
 
+    submitting.current=true
+    setBusy(true)
     try {
+      const available=await cinemaService.availability(showtimeId,showtime.branch_id)
+      const blocked=new Set([...(available.locked_seat_ids||[]),...(available.booked_seat_ids||[]),...(available.unavailable_seat_ids||[])])
+      if(seatsToBook.some(s=>blocked.has(s.id)||s.status!=='AVAILABLE')){
+        alert('Một hoặc nhiều ghế không còn khả dụng. Vui lòng chọn lại.')
+        setSelectedSeats(prev=>prev.filter(s=>!blocked.has(s.id)))
+        fetchLockedSeats()
+        return
+      }
       const bookingData = {
         showtime_id: showtimeId,
         seat_ids: seatsToBook.map(seat => seat.id),
@@ -167,7 +186,7 @@ const BookingPage = () => {
         alert('Có lỗi xảy ra khi tạo booking')
       }
       console.error('Error creating booking:', err)
-    }
+    }finally{submitting.current=false;setBusy(false)}
   }
 
   if (loading) {
@@ -231,7 +250,7 @@ const BookingPage = () => {
                     <h2 className="text-2xl font-bold text-white mb-2">{movie.title}</h2>
                     <p className="text-gray-300 mb-4">{movie.description}</p>
                     <div className="space-y-2">
-                      <p className="text-gray-300"><span className="font-medium text-white">Thể loại:</span> {movie.genre}</p>
+                      {movie.genre&&<p className="text-gray-300"><span className="font-medium text-white">Thể loại:</span> {movie.genre}</p>}
                       <p className="text-gray-300"><span className="font-medium text-white">Thời lượng:</span> {movie.duration} phút</p>
                       <p className="text-gray-300"><span className="font-medium text-white">Đạo diễn:</span> {movie.director}</p>
                       <p className="text-gray-300"><span className="font-medium text-white">Diễn viên:</span> {movie.cast}</p>
@@ -292,6 +311,7 @@ const BookingPage = () => {
             {step === 1 && (
               <div className="bg-gray-900 rounded-xl shadow-lg p-6 border border-gray-800">
                 <h3 className="text-lg font-semibold text-white mb-4">Chọn ghế ngồi</h3>
+                {!availabilityReady&&<p className="text-amber-400 mb-3">{availabilityError||'Đang kiểm tra trạng thái ghế…'} <button onClick={fetchLockedSeats} className="underline">Thử lại</button></p>}
                 
                 <SeatGrid
                   seats={seats}
@@ -300,7 +320,7 @@ const BookingPage = () => {
                   bookedSeats={bookedSeats}
                   onSeatClick={handleSeatClick}
                   colorScheme="client"
-                  interactive={true}
+                  interactive={availabilityReady&&!busy}
                   showScreen={true}
                   showEntrance={true}
                   showLegend={true}
@@ -346,6 +366,7 @@ const BookingPage = () => {
                     </button>
                     <button
                       onClick={handleProceedToPayment}
+                      disabled={!availabilityReady||busy}
                       className="flex-1 bg-red-600 text-white py-3 px-4 rounded-lg hover:bg-red-700 transition-colors duration-300 flex items-center justify-center gap-2"
                     >
                       <FaCreditCard />
@@ -375,6 +396,8 @@ const BookingPage = () => {
 
               {showtime && (
                 <div className="space-y-2 text-sm text-gray-300 mb-4">
+                  <p><span className="font-medium text-white">Rạp:</span> {showtime.branch_code} – {showtime.branch_name}</p>
+                  {showtime.branch_address&&<p>{showtime.branch_address}</p>}
                   <p><span className="font-medium text-white">Phòng:</span> {room?.room_number}</p>
                   <p><span className="font-medium text-white">Thời gian:</span> {new Date(showtime.start_time).toLocaleString('vi-VN')}</p>
                 </div>
@@ -408,6 +431,7 @@ const BookingPage = () => {
               {step === 1 && selectedSeats.length > 0 && (
                 <button
                   onClick={handleProceedToPayment}
+                  disabled={!availabilityReady||busy}
                   className="w-full mt-4 bg-red-600 text-white py-3 px-4 rounded-lg hover:bg-red-700 transition-colors duration-300 flex items-center justify-center gap-2"
                 >
                   <FaShoppingCart />
