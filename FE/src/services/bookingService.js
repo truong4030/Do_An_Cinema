@@ -60,9 +60,9 @@ export const bookingService = {
     }
   },
 
-  markTicketAsUsed: async (ticketId, branchId) => {
+  markTicketAsUsed: async (ticketId, branchId, source = 'MANUAL') => {
     try {
-      const response = await apiClient.patch(`/tickets/${ticketId}/mark-used`,null,{params:{branch_id:branchId}})
+      const response = await apiClient.patch(`/tickets/${ticketId}/mark-used`,null,{params:{branch_id:branchId,source}})
       return response.data
     } catch (error) {
       console.error('Error marking ticket as used:', error)
