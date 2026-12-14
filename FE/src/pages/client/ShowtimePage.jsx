@@ -422,7 +422,7 @@ export default function ShowtimePage() {
                         {/* Actions */}
                         <div className="flex space-x-2">
                           <Link
-                            to={`/showtimes/${showtime.id}/booking`}
+                            to={`/showtimes/${showtime.id}/booking?branch_id=${encodeURIComponent(showtime.branch_id)}`}
                             className="flex-1 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-medium transition-colors duration-300 flex items-center justify-center space-x-2"
                           >
                             <FaTicketAlt />
