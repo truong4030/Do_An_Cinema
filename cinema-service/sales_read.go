@@ -36,6 +36,7 @@ type saleScope struct {
 type saleMovie struct {
  ID string `json:"id"`
  Title string `json:"title"`
+ Genre string `json:"genre"`
  Description string `json:"description"`
  Duration int `json:"duration"`
  Director string `json:"director"`
@@ -130,7 +131,8 @@ func(s *server)saleShowtime(_ http.ResponseWriter,r *http.Request)(any,error){
   scope,err:=loadSaleScope(ctx,tx,id,branch);if err!=nil{return err}
   d.saleScope=scope
   if err=tx.NewRaw(`SELECT id,title,coalesce(description,'') AS description,duration,
- coalesce(director,'') AS director,coalesce("cast",'') AS "cast",coalesce(poster_url,'') AS poster_url FROM movies WHERE id=?`,scope.MovieID).Scan(ctx,&d.Movie);err!=nil{return err}
+ coalesce(director,'') AS director,coalesce("cast",'') AS "cast",coalesce(poster_url,'') AS poster_url,
+ coalesce((SELECT string_agg(g.name,', ' ORDER BY g.name) FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=movies.id),'') AS genre FROM movies WHERE id=?`,scope.MovieID).Scan(ctx,&d.Movie);err!=nil{return err}
   if err=tx.NewRaw("SELECT id,branch_id,room_number,room_type,capacity,status FROM rooms WHERE id=? AND branch_id=?",scope.RoomID,scope.BranchID).Scan(ctx,&d.Room);err!=nil{return err}
   d.Seats,err=loadSaleSeats(ctx,tx,scope);if err!=nil{return err}
   d.Availability=classifySaleSeats(scope,d.Seats,time.Now().UTC())
