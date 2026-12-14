@@ -38,7 +38,7 @@ const BoxOfficePage = () => {
     setStep(3)
   }, [location.state])
 
-  const { lockedSeats, bookedSeats } = useLockedSeats(
+  const { lockedSeats, bookedSeats, availabilityReady, availabilityError } = useLockedSeats(
     selectedShowtime?.id,
     seats,
     selectedSeats,
@@ -99,7 +99,7 @@ const BoxOfficePage = () => {
       const showtimesData = Array.isArray(response.data) ? response.data :
                            Array.isArray(response.data.data) ? response.data.data : []
 
-      setShowtimes(showtimesData)
+      setShowtimes(showtimesData.filter(s=>new Date(s.start_time).getTime()>Date.now()))
     } catch (err) {
       setError('Không thể hiển thị danh sách suất chiếu.')
       setShowtimes([])
@@ -147,6 +147,7 @@ const BoxOfficePage = () => {
   }
 
   const handleSeatSelect = (seat) => {
+    if (!availabilityReady||loading)return
     if (!seat || seat.status === 'OCCUPIED' || seat.status === 'MAINTENANCE' || seat.status === 'BLOCKED') {
       return
     }
@@ -165,11 +166,13 @@ const BoxOfficePage = () => {
     if (isSelected) {
       setSelectedSeats(selectedSeats.filter(s => s.id !== seat.id))
     } else {
+      if(selectedSeats.length>=10){setError('Chỉ được chọn tối đa 10 ghế');return}
       setSelectedSeats([...selectedSeats, seat])
     }
   }
 
   const handleConfirmBooking = async () => {
+    if(!availabilityReady||loading){setError(availabilityError||'Chưa xác nhận được trạng thái ghế');return}
     if (selectedSeats.length === 0) {
       setError('Vui lòng chọn ít nhất một ghế')
       return
@@ -516,7 +519,7 @@ const BoxOfficePage = () => {
 
                   <button
                     onClick={handleConfirmBooking}
-                    disabled={loading || selectedSeats.length === 0}
+                    disabled={loading || !availabilityReady || selectedSeats.length === 0}
                     className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
                   >
                     {loading ? (
