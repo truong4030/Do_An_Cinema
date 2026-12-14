@@ -48,6 +48,19 @@ func(r *BranchReader)GetShowtimesByIds(ctx context.Context,ids []string)([]*enti
  for _,st:=range out{if st.Movie==nil||st.Room==nil{return nil,fmt.Errorf("showtime relations unavailable")}}
  return out,nil
 }
+// The price RPC is advisory: availability reflects committed claims at the
+// time of this read, never a reservation or authorization to purchase.
+func(r *BranchReader)GetClaimedSeatIDs(ctx context.Context,showtimeID string,ids []string)(map[string]bool,error){
+ out:=map[string]bool{}
+ if len(ids)==0{return out,nil}
+ var rows []string
+ err:=r.db.NewRaw(`SELECT bs.seat_id FROM booking_seats bs JOIN bookings b ON b.id=bs.booking_id
+ WHERE b.showtime_id=? AND b.status IN ('PENDING','CONFIRMED') AND bs.seat_id IN (?)
+ UNION SELECT t.seat_id FROM tickets t WHERE t.showtime_id=? AND t.seat_id IN (?)`,showtimeID,bun.In(ids),showtimeID,bun.In(ids)).Scan(ctx,&rows)
+ if err!=nil{return nil,err}
+ for _,id:=range rows{out[id]=true}
+ return out,nil
+}
 func(r *BranchReader)GetSeatById(ctx context.Context,id string)(*seatEntity.Seat,error){
  out:=new(seatEntity.Seat)
  err:=r.db.NewSelect().Model(out).Where("s.id=?",id).Where("s.room_id IN ("+activeRoomScope+")").Scan(ctx)
