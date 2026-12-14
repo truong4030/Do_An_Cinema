@@ -21,6 +21,7 @@ export default function BranchWorkspacePage(){
  const navigate=useNavigate()
  const [branches,setBranches]=useState([]),[listLoading,setListLoading]=useState(true)
  const [detail,setDetail]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState('')
+ const [activation,setActivation]=useState(null),[activationError,setActivationError]=useState(''),[confirmCode,setConfirmCode]=useState('')
  const [preparation,setPreparation]=useState(null),[preparationError,setPreparationError]=useState('')
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[refresh,setRefresh]=useState(0)
  const [room,setRoom]=useState(defaultRoom),[custom,setCustom]=useState(false),[schedule,setSchedule]=useState(defaultSchedule)
@@ -62,8 +63,18 @@ export default function BranchWorkspacePage(){
   return()=>{live=false}
  },[branchId,refresh,canReview])
  const prep=preparation?.branchId===branchId?preparation:null
+ const operational=!!data?.operational
+ const canActivate=!!data?.can_activate
+ useEffect(()=>{
+  setActivation(null);setActivationError('');setConfirmCode('')
+  if(!canActivate||!branchId)return
+  let live=true
+  cinemaService.activation(branchId).then(a=>{if(live)setActivation(a)}).catch(e=>{if(live)setActivationError(errorText(e))})
+  return()=>{live=false}
+ },[branchId,refresh,canActivate])
  const canRooms=draft&&data.access.manage_rooms&&prep&&!prep.prepared
- const canSchedules=draft&&data.access.manage_showtimes&&prep&&!prep.prepared
+ const canSeatEdit=canRooms||(operational&&data.access.manage_rooms)
+ const canSchedules=(draft&&data.access.manage_showtimes&&prep&&!prep.prepared)||(operational&&data.access.manage_showtimes)
  const preview=buildSeatPreview(room.room_type,room.capacity)
  const mutate=async(fn,msg)=>{
   setBusy(true);setError('');setNotice('')
@@ -81,7 +92,8 @@ export default function BranchWorkspacePage(){
  const createSchedule=async e=>{
   e.preventDefault()
   if(!schedule.room_id||!schedule.movie_id||!schedule.start_time||!Number.isInteger(Number(schedule.base_price))||Number(schedule.base_price)<1||Number(schedule.base_price)>10000000){setError('Vui lòng nhập đầy đủ phòng, phim, thời gian và giá vé hợp lệ');return}
-  const ok=await mutate(()=>cinemaService.createShowtime(branchId,{...schedule,base_price:Number(schedule.base_price),start_time:schedule.start_time+':00+07:00'}),'Đã lưu suất chiếu nháp; chưa mở bán vé.')
+  const payload={...schedule,base_price:Number(schedule.base_price),start_time:schedule.start_time+':00+07:00'}
+  const ok=await mutate(()=>operational?cinemaService.createOperationalShowtime(branchId,payload):cinemaService.createShowtime(branchId,payload),draft?'Đã lưu lịch; chưa mở bán vé.':'Đã tạo suất chiếu vận hành.')
   if(ok)setSchedule(defaultSchedule)
  }
  const chooseScheduleRoom=id=>{
@@ -111,18 +123,31 @@ export default function BranchWorkspacePage(){
      {!!prep.warnings.length&&<div className="bg-amber-50 p-3 rounded text-amber-800"><b>Lưu ý trước mở bán</b><ul className="list-disc pl-5">{prep.warnings.map(x=><li key={x}>{x}</li>)}</ul></div>}
      {prep.can_manage&&!prep.promoted&&(prep.prepared?<button type="button" className={action} disabled={busy||loading} onClick={()=>{if(window.confirm('Mở lại cấu hình để chỉnh sửa?'))mutate(()=>cinemaService.reopen(branchId),'Đã mở lại cấu hình; rạp vẫn chưa mở bán.')}}>Mở lại cấu hình</button>:<button type="button" className={action} disabled={busy||loading||!prep.can_prepare} onClick={()=>{if(window.confirm('Xác nhận và khóa cấu hình? Không mở bán vé.'))mutate(()=>cinemaService.prepare(branchId),'Đã xác nhận chuẩn bị; chưa mở bán vé.')}}>Xác nhận chuẩn bị</button>)}
      {prep.can_manage&&prep.prepared&&!prep.promoted&&<button type="button" className={action+' ml-2'} disabled={busy||loading||!prep.can_promote} onClick={()=>{if(window.confirm('Chuyển nguyên ID phòng, ghế, lịch vào bảng vận hành? Rạp vẫn chưa mở bán; không thể mở lại cấu hình sau bước này.'))mutate(()=>cinemaService.promote(branchId),'Đã chuyển dữ liệu vận hành, giữ nguyên ID và khóa mở bán.')}}>Chuyển dữ liệu vận hành</button>}
-     {prep.promoted&&<p className="text-sm text-amber-800">Dữ liệu đã chuyển bị khóa ở giai đoạn này. Chưa có chức năng kích hoạt bán vé.</p>}
+     {prep.promoted&&<p className="text-sm text-amber-800">Cấu hình gốc chỉ đọc. Có thể hủy lịch quá hạn và tạo lịch vận hành mới ở bên dưới; rạp vẫn chưa mở bán.</p>}
+    </>}
+   </section>}
+   {canActivate&&<section className={panel}>
+    <h2 className="font-bold text-lg">Kiểm tra và kích hoạt chi nhánh</h2>
+    <p className="text-gray-600">Kiểm tra điều kiện vận hành hiện tại. Chỉ Admin được kích hoạt; mở bán thật sau khi xác nhận.</p>
+    <button className={action} disabled={busy||loading} onClick={()=>setRefresh(n=>n+1)}>Kiểm tra lại</button>
+    {activationError&&<p className="text-red-700">{activationError}</p>}
+    {activation?.branch_id===branchId&&<>
+     {activation.blockers.length>0?<ul className="list-disc pl-5 text-red-700">{activation.blockers.map(x=><li key={x}>{x}</li>)}</ul>:<p className="text-green-700 font-semibold">Đủ điều kiện kích hoạt theo kiểm tra hệ thống.</p>}
+     {activation.can_activate&&<form className="space-y-2" onSubmit={async e=>{e.preventDefault();if(confirmCode!==data.branch.code)return;if(!window.confirm('Kích hoạt '+data.branch.code+' và mở bán vé thật?'))return;await mutate(()=>cinemaService.activate(branchId,confirmCode),'Đã kích hoạt chi nhánh.')}}>
+      <label>Nhập chính xác mã {data.branch.code}<input className={field} value={confirmCode} onChange={e=>setConfirmCode(e.target.value)} required/></label>
+      <button className={action} disabled={busy||loading||confirmCode!==data.branch.code}>Kích hoạt chi nhánh</button>
+     </form>}
     </>}
    </section>}
    {data.access.manage_inventory&&<BranchInventory key={branchId} branch={data.branch}/>}
-   <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><b>{data.branch.code} – {data.branch.name}</b><p>{draft?(prep?.promoted?'Dữ liệu đã chuyển vào bảng vận hành, bản cấu hình gốc chỉ đọc. Chi nhánh vẫn chưa mở bán.':'Phòng và ghế có ID riêng, được lưu trong không gian chuẩn bị. Lịch nháp chưa thể bán vé; các nghiệp vụ hiện tại vẫn chỉ dành cho HQ001.'):'HQ001 đang mở bán. Tại đây chỉ xem thông tin phòng/ghế; sử dụng các trang nghiệp vụ HQ001 để chỉnh sửa.'}</p><p className="text-sm mt-2">Quyền hiện hành: {data.access.manage_rooms?'Quản lý phòng, ghế. ':''}{data.access.manage_showtimes?'Quản lý lịch chiếu.':''}</p></section>
-   {!draft&&<div className={panel}>{data.access.manage_rooms&&<><Link className="text-blue-700 underline mr-4" to="/admin/rooms">Phòng chiếu HQ001</Link><Link className="text-blue-700 underline mr-4" to="/admin/seats">Ghế ngồi HQ001</Link></>}{data.access.manage_showtimes&&<Link className="text-blue-700 underline" to="/admin/showtimes">Lịch chiếu HQ001</Link>}</div>}
+   <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><b>{data.branch.code} – {data.branch.name}</b><p>{draft?(prep?.promoted?'Dữ liệu đã chuyển vào bảng vận hành, bản cấu hình gốc chỉ đọc. Chi nhánh vẫn chưa mở bán.':'Phòng và ghế có ID riêng, được lưu trong không gian chuẩn bị. Lịch nháp chưa thể bán vé; các nghiệp vụ hiện tại vẫn chỉ dành cho HQ001.'):(operational?'Chi nhánh đang mở bán. Quản lý lịch, trạng thái ghế và kho tại đây.':'HQ001 đang mở bán. Sử dụng các trang nghiệp vụ HQ001 để chỉnh sửa.')}</p><p className="text-sm mt-2">Quyền hiện hành: {data.access.manage_rooms?'Quản lý phòng, ghế. ':''}{data.access.manage_showtimes?'Quản lý lịch chiếu.':''}</p></section>
+   {!draft&&!operational&&<div className={panel}>{data.access.manage_rooms&&<><Link className="text-blue-700 underline mr-4" to="/admin/rooms">Phòng chiếu HQ001</Link><Link className="text-blue-700 underline mr-4" to="/admin/seats">Ghế ngồi HQ001</Link></>}{data.access.manage_showtimes&&<Link className="text-blue-700 underline" to="/admin/showtimes">Lịch chiếu HQ001</Link>}</div>}
    <section className={panel}>
     <h2 className="font-bold text-lg">{draft?'Phòng đã khởi tạo cấu hình':'Phòng chiếu hiện hữu'}</h2>
     <p>{data.rooms.length} phòng · {data.rooms.reduce((n,r)=>n+r.actual_seats,0)} ghế đã lưu</p>
     <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Phòng</th><th>Loại</th><th>Ghế / sức chứa</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{data.rooms.map(r=><tr key={r.id} className="border-t"><td className="py-3">{r.room_number}</td><td>{typeName(r.room_type)}</td><td>{r.actual_seats} / {r.capacity}</td><td>{draft?(prep?.promoted?'Đã chuyển – chưa mở bán':'Đã khởi tạo – chưa mở bán'):r.status==='ACTIVE'?'Hoạt động':r.status==='MAINTENANCE'?'Bảo trì':'Ngừng hoạt động'}</td><td><button type="button" className="text-blue-700 underline" disabled={busy} onClick={()=>{setChosenRoom(r.id);setSeatID('')}}>Xem ghế</button></td></tr>)}</tbody></table></div>
     {!data.rooms.length&&<p>Chưa có phòng được khởi tạo.</p>}
-    {!!chosenRoom&&<div className="border rounded-xl p-3 space-y-3"><h3 className="font-semibold">Sơ đồ ghế – Phòng {data.rooms.find(r=>r.id===chosenRoom)?.room_number}</h3>{seats?<><SeatGrid seats={seats} colorScheme="admin" interactive={false}/><p className="text-sm">Đã lưu {seats.length} ghế · Khả dụng {seats.filter(s=>s.status==='AVAILABLE').length}</p>{canRooms&&<form className="grid md:grid-cols-3 gap-3 items-end" onSubmit={async e=>{e.preventDefault();await mutate(()=>cinemaService.seatStatus(branchId,chosenRoom,seatID,seatStatus),'Đã cập nhật trạng thái ghế.')}}><label>Ghế<select className={field} value={seatID} required onChange={e=>{const s=seats.find(x=>x.id===e.target.value);setSeatID(e.target.value);setSeatStatus(s?.status||'AVAILABLE')}}><option value="">Chọn ghế</option>{seats.map(s=><option key={s.id} value={s.id}>{s.row_number}{s.seat_number} – {statusNames[s.status]||s.status}</option>)}</select></label><label>Trạng thái<select className={field} value={seatStatus} onChange={e=>setSeatStatus(e.target.value)}>{Object.entries(statusNames).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><button className={action} disabled={busy||!seatID}>Lưu trạng thái</button></form>}</>:<p>Đang tải sơ đồ ghế…</p>}</div>}
+    {!!chosenRoom&&<div className="border rounded-xl p-3 space-y-3"><h3 className="font-semibold">Sơ đồ ghế – Phòng {data.rooms.find(r=>r.id===chosenRoom)?.room_number}</h3>{seats?<><SeatGrid seats={seats} colorScheme="admin" interactive={false}/><p className="text-sm">Đã lưu {seats.length} ghế · Khả dụng {seats.filter(s=>s.status==='AVAILABLE').length}</p>{canSeatEdit&&<form className="grid md:grid-cols-3 gap-3 items-end" onSubmit={async e=>{e.preventDefault();await mutate(()=>operational?cinemaService.operationalSeatStatus(branchId,chosenRoom,seatID,seatStatus):cinemaService.seatStatus(branchId,chosenRoom,seatID,seatStatus),'Đã cập nhật trạng thái ghế.')}}><label>Ghế<select className={field} value={seatID} required onChange={e=>{const s=seats.find(x=>x.id===e.target.value);setSeatID(e.target.value);setSeatStatus(s?.status||'AVAILABLE')}}><option value="">Chọn ghế</option>{seats.map(s=><option key={s.id} value={s.id}>{s.row_number}{s.seat_number} – {statusNames[s.status]||s.status}</option>)}</select></label><label>Trạng thái<select className={field} value={seatStatus} onChange={e=>setSeatStatus(e.target.value)}>{Object.entries(statusNames).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><button className={action} disabled={busy||!seatID}>Lưu trạng thái</button></form>}</>:<p>Đang tải sơ đồ ghế…</p>}</div>}
    </section>
    {draft&&<section className={panel}><h2 className="font-bold text-lg">Kế hoạch phòng chưa khởi tạo</h2>{!data.room_plans.length&&<p>Không có kế hoạch đang chờ.</p>}{data.room_plans.map(p=><div key={p.room_number} className="flex flex-wrap justify-between items-center border-b py-2 gap-2"><span>Phòng {p.room_number} · {typeName(p.room_type)} · {p.capacity} ghế</span>{canRooms&&<button type="button" disabled={busy||loading} className={action} onClick={()=>createRoom(p)}>Khởi tạo phòng và ghế</button>}</div>)}</section>}
    {canRooms&&<section className={panel}><h2 className="font-bold text-lg">Tạo phòng mới</h2><form className="space-y-3" onSubmit={e=>{e.preventDefault();createRoom(room)}}>
@@ -130,15 +155,15 @@ export default function BranchWorkspacePage(){
     <div className="grid md:grid-cols-3 gap-3"><label>Số phòng<input className={field} type="number" min="1" max="9999" required value={room.room_number} onChange={e=>setRoom(p=>({...p,room_number:e.target.value}))}/></label><label>Loại phòng<select className={field} value={room.room_type} onChange={e=>{const t=ROOM_TEMPLATES.find(x=>x.value===e.target.value);setRoom(p=>({...p,room_type:t.value,capacity:custom?p.capacity:t.capacity}))}}>{ROOM_TEMPLATES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}</select></label><label>Sức chứa{custom?<input className={field} type="number" min="1" max="500" required value={room.capacity} onChange={e=>setRoom(p=>({...p,capacity:e.target.value}))}/>:<select className={field} value={room.capacity} onChange={e=>{const t=ROOM_TEMPLATES.find(x=>x.capacity===Number(e.target.value));setRoom(p=>({...p,capacity:t.capacity,room_type:t.value}))}}>{ROOM_TEMPLATES.map(t=><option key={t.value} value={t.capacity}>{t.capacity} ghế – {t.label}</option>)}</select>}</label></div>
     <details><summary className="cursor-pointer text-blue-700">Xem trước {preview.length} vị trí</summary><SeatGrid seats={preview} colorScheme="admin" interactive={false}/></details><button className={action} disabled={busy||loading||!preview.length}>Tạo phòng và ghế</button>
    </form></section>}
-   {draft&&<section className={panel}><h2 className="font-bold text-lg">Lịch chiếu nháp</h2><p className="text-sm text-gray-600">Giờ Việt Nam (UTC+7). Giờ kết thúc tính theo thời lượng phim, có 15 phút chuyển suất. Không phát hành lịch nháp cho khách hàng.</p>
-    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Phim</th><th>Phòng</th><th>Bắt đầu</th><th>Kết thúc</th><th>Định dạng</th><th>Giá cơ bản</th><th>Thao tác</th></tr></thead><tbody>{data.showtimes.map(st=><tr key={st.id} className="border-t"><td className="py-3">{st.movie_title}</td><td>{st.room_number}</td><td>{vnTime(st.start_time)}</td><td>{vnTime(st.end_time)}</td><td>{st.format}</td><td>{st.base_price.toLocaleString('vi-VN')} đ</td><td>{canSchedules&&<button type="button" disabled={busy} className="text-red-700 underline" onClick={()=>{if(window.confirm('Xóa suất chiếu nháp này?'))mutate(()=>cinemaService.removeShowtime(branchId,st.id),'Đã xóa suất nháp.')}}>Xóa</button>}</td></tr>)}</tbody></table></div>
+   {(draft||operational)&&<section className={panel}><h2 className="font-bold text-lg">{operational?'Lịch chiếu vận hành':'Lịch chiếu nháp'}</h2><p className="text-sm text-gray-600">Giờ Việt Nam (UTC+7). Giờ kết thúc tính theo thời lượng phim, có 15 phút chuyển suất. Lịch của rạp DRAFT không được mở bán; lịch mới của rạp ACTIVE được mở bán.</p>
+    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Phim</th><th>Phòng</th><th>Bắt đầu</th><th>Kết thúc</th><th>Định dạng</th><th>Giá cơ bản</th><th>Thao tác</th></tr></thead><tbody>{data.showtimes.map(st=><tr key={st.id} className="border-t"><td className="py-3">{st.movie_title}</td><td>{st.room_number}</td><td>{vnTime(st.start_time)}</td><td>{vnTime(st.end_time)}</td><td>{st.format}</td><td>{st.base_price.toLocaleString('vi-VN')} đ</td><td>{operational&&<span className="mr-2">{st.status}</span>}{canSchedules&&(!operational||['PREPARED','SCHEDULED'].includes(st.status))&&<button type="button" disabled={busy} className="text-red-700 underline" onClick={()=>{if(window.confirm(operational?'Hủy suất chiếu chưa có giao dịch?':'Xóa suất chiếu nháp này?'))mutate(()=>operational?cinemaService.cancelOperationalShowtime(branchId,st.id):cinemaService.removeShowtime(branchId,st.id),operational?'Đã hủy suất chiếu, giữ lịch sử.':'Đã xóa suất nháp.')}}>{operational?'Hủy':'Xóa'}</button>}</td></tr>)}</tbody></table></div>
     {!data.showtimes.length&&<p>Chưa có lịch chiếu nháp.</p>}
     {canSchedules&&<form onSubmit={createSchedule} className="border rounded-xl p-3 grid md:grid-cols-2 xl:grid-cols-3 gap-3 items-end">
      <label>Phòng<select className={field} required value={schedule.room_id} onChange={e=>chooseScheduleRoom(e.target.value)}><option value="">Chọn phòng đã khởi tạo</option>{data.rooms.map(r=><option key={r.id} value={r.id}>{r.room_number} – {typeName(r.room_type)}</option>)}</select></label>
      <label>Phim<select className={field} required value={schedule.movie_id} onChange={e=>setSchedule(p=>({...p,movie_id:e.target.value}))}><option value="">Chọn phim</option>{data.movies.map(m=><option key={m.id} value={m.id}>{m.title} ({m.duration} phút)</option>)}</select></label>
      <label>Ngày giờ chiếu (Việt Nam)<input className={field} type="datetime-local" step="60" required value={schedule.start_time} onChange={e=>setSchedule(p=>({...p,start_time:e.target.value}))}/></label>
      <label>Định dạng<select className={field} value={schedule.format} disabled={data.rooms.find(r=>r.id===schedule.room_id)?.room_type==='IMAX'} onChange={e=>setSchedule(p=>({...p,format:e.target.value}))}>{(data.rooms.find(r=>r.id===schedule.room_id)?.room_type==='IMAX'?['IMAX']:['2D','3D']).map(f=><option key={f}>{f}</option>)}</select></label>
-     <label>Giá cơ bản (VNĐ)<input className={field} type="number" min="1" max="10000000" required value={schedule.base_price} onChange={e=>setSchedule(p=>({...p,base_price:e.target.value}))}/></label><button className={action} disabled={busy||loading||!data.rooms.length||!data.movies.length}>Lưu lịch nháp</button>
+     <label>Giá cơ bản (VNĐ)<input className={field} type="number" min="1" max="10000000" required value={schedule.base_price} onChange={e=>setSchedule(p=>({...p,base_price:e.target.value}))}/></label><button className={action} disabled={busy||loading||!data.rooms.length||!data.movies.length}>{operational?'Lưu lịch vận hành':'Lưu lịch nháp'}</button>
     </form>}
    </section>}
   </>}
