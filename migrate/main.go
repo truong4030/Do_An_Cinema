@@ -29,6 +29,10 @@ func main() {
 
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "ticket-admission":
+			if err := datastore.CreateCinemaTicketAdmission(ctx, db); err != nil { log.Fatal(err) }
+			fmt.Println("Ticket admission audit migration completed.")
+			return
 		case "up":
 			if err := MigrateAll(ctx, db); err != nil { log.Fatal(err) }
 			return
@@ -107,6 +111,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		datastore.CreateCinemaSchedulePreparation,
 		datastore.CreateCinemaLivePromotion,
 		datastore.CreateCinemaPaymentIntegrity,
+		datastore.CreateCinemaTicketAdmission,
 	}
 
 	for _, migrateFunc := range migrationFuncs {
@@ -126,6 +131,7 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 
 func DropAllTables(ctx context.Context, db *bun.DB) error {
 	dropFuncs := []func(context.Context, *bun.DB) error{
+		datastore.DropCinemaTicketAdmission,
 		datastore.DropCinemaPaymentIntegrity,
 		datastore.DropCinemaLivePromotion,
 		datastore.DropCinemaSchedulePreparation,
