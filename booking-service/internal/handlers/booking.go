@@ -10,6 +10,7 @@ import (
 	"booking-service/internal/pkg/response"
 	"booking-service/internal/services"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/samber/do"
 )
@@ -82,6 +83,7 @@ func (h *BookingHandler) CreateBooking(c echo.Context) error {
 		SeatIds     []string `json:"seat_ids" validate:"required,dive,uuid"`
 		TotalAmount int      `json:"total_amount"`
 		BookingType string   `json:"booking_type"`
+		BranchID string `json:"branch_id"`
 	}
 
 	if err = c.Bind(&request); err != nil {
@@ -98,14 +100,19 @@ func (h *BookingHandler) CreateBooking(c echo.Context) error {
 		bookingType = strings.ToUpper(request.BookingType)
 	}
 
-	if bookingType == "OFFLINE" {
+	if request.BranchID!=""{
+        id,err:=uuid.Parse(request.BranchID)
+        if err!=nil||id.String()!=request.BranchID{return response.BadRequest(c,"Mã chi nhánh không hợp lệ")}
+    }
+    if bookingType == "OFFLINE" {
+        if request.BranchID==""{return response.BadRequest(c,"Vui lòng chọn chi nhánh bán vé")}
 		userRole, ok := c.Get("userRole").(string)
 		if !ok || (userRole != "ticket_staff" && userRole != "admin" && userRole != "manager_staff") {
 			return response.Forbidden(c, "Only ticket staff, managers, and admins can create box office bookings")
 		}
 	}
 
-	booking, err := bookingService.CreateBooking(c.Request().Context(), userId, request.ShowtimeId, request.SeatIds, request.TotalAmount, models.BookingType(bookingType))
+	booking, err := bookingService.CreateBooking(c.Request().Context(), userId, request.ShowtimeId, request.SeatIds, request.TotalAmount, models.BookingType(bookingType),request.BranchID)
 	if err != nil {
 		if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
         if errors.Is(err, services.ErrInvalidBookingData) {
