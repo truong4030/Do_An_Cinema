@@ -147,7 +147,7 @@ export default function BoxOfficePage(){
       </div>
       <ConcessionReceipt bookingId={b.id} light/>
       <div className="flex justify-center gap-3 mt-6">
-        <button className="bg-green-600 text-white px-5 py-3 rounded-lg flex gap-2 items-center" onClick={()=>navigate('/admin/ticket-search?bookingId='+encodeURIComponent(b.id))}><FaTicketAlt/> Xuất / In vé</button>
+        <button className="bg-green-600 text-white px-5 py-3 rounded-lg flex gap-2 items-center" onClick={()=>navigate('/admin/ticket-search?bookingId='+encodeURIComponent(b.id)+'&branch_id='+encodeURIComponent(b.branch_id))}><FaTicketAlt/> Xuất / In vé</button>
         <button className="bg-blue-600 text-white px-5 py-3 rounded-lg" onClick={()=>{changeBranch(b.branch_id);setRefreshBranches(n=>n+1);navigate('/admin/box-office',{replace:true,state:null})}}>Bán vé mới</button>
       </div>
     </div></AdminLayout>
