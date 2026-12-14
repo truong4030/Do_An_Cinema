@@ -96,7 +96,7 @@ const BoxOfficePaymentPage = () => {
       const sale=location.state?.boxOfficeSale
       if(sale&&sale.showtime?.branch_id===confirmed.branch_id){
         navigate('/admin/box-office',{replace:true,state:{completedBooking:{...sale,booking:confirmed}}})
-      }else navigate('/admin/ticket-search?bookingId='+encodeURIComponent(bookingId))
+      }else navigate('/admin/ticket-search?bookingId='+encodeURIComponent(bookingId)+'&branch_id='+encodeURIComponent(confirmed.branch_id))
     }catch(err){setError(err.response?.data?.message||err.message||'Không thể kiểm tra thanh toán. Vui lòng kiểm tra lại, không nhận tiền lần nữa.')}
   }
 
