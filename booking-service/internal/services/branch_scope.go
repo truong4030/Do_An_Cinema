@@ -83,3 +83,9 @@ func bookingScopeForID(ctx context.Context,db bun.IDB,id string)(bookingScope,er
  JOIN showtimes st ON st.id=b.showtime_id WHERE x.booking_id=?`,id).Scan(ctx,&scope)
  return scope,err
 }
+
+func checkExpectedBookingBranch(offline bool,expected,actual string)error{
+ if offline&&expected==""{return fmt.Errorf("%w: cần chọn chi nhánh bán vé",ErrInvalidBookingData)}
+ if expected!=""&&expected!=actual{return ErrBranchAccess}
+ return nil
+}
