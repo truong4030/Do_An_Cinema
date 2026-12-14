@@ -65,11 +65,10 @@ func authorizeBooking(ctx context.Context,db bun.IDB,userID,branchID,permission 
  err:=db.NewRaw(`SELECT r.name AS role,EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code=?) AS allowed
  FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'`,permission,userID).Scan(ctx,&actor)
  if errors.Is(err,sql.ErrNoRows){return ErrBranchAccess};if err!=nil{return err}
- if actor.Role=="admin"{return nil}
  if !actor.Allowed{return ErrBranchAccess}
- if !staffOnly{return nil}
+ if !staffOnly||actor.Role=="admin"{return nil}
  if actor.Role!="manager_staff"&&actor.Role!="ticket_staff"{return ErrBranchAccess}
- q:="SELECT user_id FROM staff_branch_assignments WHERE user_id=? AND branch_id=?"
+ q:="SELECT user_id FROM cinema_staff_scope WHERE user_id=? AND branch_id=?"
  if lock{q+=" FOR SHARE"}
  var id string
  err=db.NewRaw(q,userID,branchID).Scan(ctx,&id)

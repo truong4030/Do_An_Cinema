@@ -17,7 +17,7 @@ func(s *server)fulfillmentBranches(_ http.ResponseWriter,r *http.Request,a actor
  rows:=[]fulfillmentBranch{}
  q:="SELECT id,code,name,address FROM cinema_branches WHERE status='ACTIVE'"
  args:=[]any{}
- if a.Role!="admin"{q+=" AND id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?)";args=append(args,a.ID)}
+ if a.Role!="admin"{q+=" AND id IN (SELECT branch_id FROM cinema_staff_scope WHERE user_id=?)";args=append(args,a.ID)}
  err:=s.db.NewRaw(q+" ORDER BY code",args...).Scan(r.Context(),&rows)
  return rows,err
 }

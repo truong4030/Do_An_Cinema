@@ -75,16 +75,11 @@ func authorizeCheckout(ctx context.Context,db bun.IDB,bk checkoutBooking,lock bo
  err:=db.NewRaw("SELECT r.name FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'",actor.ID).Scan(ctx,&role)
  if errors.Is(err,sql.ErrNoRows){return ErrPaymentAccess};if err!=nil{return err}
  if bk.BookingType!="OFFLINE"{return nil}
- if role=="admin"{return nil}
- if role!="manager_staff"&&role!="ticket_staff"{return ErrPaymentAccess}
  var permitted bool
- if err=db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code='ticket_issue')",actor.ID).Scan(ctx,&permitted);err!=nil{return err}
+ if err=db.NewRaw("SELECT cinema_can(?,'pos_sell') AND cinema_can(?,'payment_process')",actor.ID,actor.ID).Scan(ctx,&permitted);err!=nil{return err}
  if !permitted{return ErrPaymentAccess}
- if lock{
-  if err=db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code='payment_process')",actor.ID).Scan(ctx,&permitted);err!=nil{return err}
-  if !permitted{return ErrPaymentAccess}
- }
- q:="SELECT user_id FROM staff_branch_assignments WHERE user_id=? AND branch_id=?"
+ if role=="admin"{return nil}
+ q:="SELECT user_id FROM cinema_staff_scope WHERE user_id=? AND branch_id=?"
  if lock{q+=" FOR SHARE"}
  var uid string
  err=db.NewRaw(q,actor.ID,bk.BranchID).Scan(ctx,&uid)

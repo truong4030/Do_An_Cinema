@@ -1,3 +1,4 @@
+import {has} from '../../services/permissionService'
 import { useEffect, useState } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import { FaArrowLeft } from 'react-icons/fa'
@@ -151,7 +152,7 @@ const BoxOfficePaymentPage = () => {
           {error&&<p role="alert" className="text-red-600 mb-4">{error}</p>}
           {booking&&booking.status==='PENDING'&&<p className="text-amber-700 text-center mb-4">Thời gian giữ ghế: {String(Math.floor(remaining/60)).padStart(2,'0')}:{String(remaining%60).padStart(2,'0')}</p>}
           {holdExpired&&<p className="text-red-700 text-center mb-4">Đơn đã hết hạn. Không nhận thêm tiền; vui lòng tạo booking mới.</p>}
-          {!cartReady && booking && booking.status==='PENDING' && <ConcessionPicker light bookingId={bookingId} disabled={holdExpired} onSaved={finishCart}/>}
+          {!cartReady && booking && booking.status==='PENDING' && (has('concession_sell')?<ConcessionPicker light bookingId={bookingId} disabled={holdExpired} onSaved={finishCart}/>:<button className="bg-blue-700 text-white rounded px-4 py-2" disabled={holdExpired} onClick={()=>finishCart()}>Tiếp tục thanh toán vé</button>)}
           {cartReady && booking?.status==='PENDING' && <PaymentMethods
             booking={booking}
             isBoxOffice={true}

@@ -157,10 +157,10 @@ func (s *server) handle(auth, admin bool, h endpoint) http.HandlerFunc {
 				return
 			}
 		}
-		if admin && a.Role != "admin" {
+		if admin {
 			var allowed bool
-			err = s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code='voucher_manage')", a.ID).Scan(r.Context(), &allowed)
-			if err != nil || a.Role != "manager_staff" || !allowed {
+			err = s.db.NewRaw("SELECT cinema_can(?,'voucher_manage')", a.ID).Scan(r.Context(), &allowed)
+			if err != nil || !allowed {
 				sendErr(w, fail(403, "Không có quyền quản lý voucher"))
 				return
 			}

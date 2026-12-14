@@ -1,3 +1,4 @@
+import {has} from '../../../services/permissionService'
 import { useEffect, useState } from 'react'
 import { FiMapPin, FiRefreshCw } from 'react-icons/fi'
 import AdminLayout from '../AdminLayout'
@@ -19,7 +20,7 @@ export default function ReportFrame({ title, subtitle, children }) {
     getReportBranches(controller.signal).then(rows => {
       if (controller.signal.aborted) return
       const choice = defaultBranch(rows, sessionStorage.getItem(storageKey))
-      setBranchId(choice)
+      setBranchId(choice || (has('report_compare')?'':rows[0]?.id))
       setBranches(rows)
     }).catch(err => {
       if (!controller.signal.aborted) setError(err)
@@ -53,7 +54,7 @@ export default function ReportFrame({ title, subtitle, children }) {
             <select aria-label="Chi nhánh báo cáo" className="report-input w-full max-w-sm pl-9 font-medium"
               value={branchId} title={branches.find(b => b.id === branchId)?.name || all}
               disabled={branches.length === 1} onChange={e => choose(e.target.value)}>
-              {branches.length > 1 && <option value="">{all} ({branches.length})</option>}
+              {has('report_compare') && branches.length > 1 && <option value="">{all} ({branches.length})</option>}
               {branches.map(b => <option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
             </select>
           </div>

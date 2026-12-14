@@ -8,7 +8,8 @@ import {
   BranchDetails, TimeDetails, FilmDetails, SaleDetails, Operations, channels, methods,
 } from '../../components/admin/reports/Details'
 
-const tabs = [
+import {has} from '../../services/permissionService'
+const panels = [
   ['Tổng quan', Overview],
   ['Chi nhánh', BranchDetails],
   ['Thời gian', TimeDetails],
@@ -76,6 +77,7 @@ export default function RevenueStatsPage() {
   const [tab, setTab] = useState(0)
   const [channel, setChannel] = useState('')
   const [method, setMethod] = useState('')
+  const tabs=panels.filter(([,p])=>p===BranchDetails?has('report_compare'):p===FilmDetails?has('report_movie'):p!==Operations||has('report_movie')||has('report_food'))
   const Panel = tabs[tab][1]
   const operating = Panel === Operations
   const caption = operating ? 'Ngày chiếu' : 'Ngày thanh toán'

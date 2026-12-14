@@ -4,6 +4,7 @@ import (
  "context"
  "database/sql"
  "errors"
+ "fmt"
  "net/http"
  "strings"
  "time"
@@ -45,6 +46,7 @@ type inventoryLog struct {
 }
 type inventoryResponse struct {
  Products []inventoryProduct `json:"products"`
+ Movements []map[string]any `json:"movements"`
  Logs []inventoryLog `json:"logs"`
 }
 func validateInventory(in *inventoryEntry)error{
@@ -53,30 +55,45 @@ func validateInventory(in *inventoryEntry)error{
  return nil
 }
 func inventoryDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){
- if !a.ManageInventory{return nil,fail(403,"Không có quyền quản lý bỏng nước")}
+ if !a.ManageInventory||b.Status=="DRAFT"&&!a.Setup{return nil,fail(403,"Không có quyền quản lý bỏng nước")}
  result:=inventoryResponse{Products:[]inventoryProduct{},Logs:[]inventoryLog{}}
+ history,err:=can(ctx,tx,a.UserID,"stock_history");if err!=nil{return nil,err}
+ result.Movements=[]map[string]any{}
+ if history{
+  if err=tx.NewRaw("SELECT l.id,p.name,l.delta,l.reason,l.created_at,coalesce(u.name,'Hệ thống') AS actor_name FROM concession_stock_log l JOIN concession_products p ON p.id=l.product_id LEFT JOIN users u ON u.id=l.actor_id WHERE l.branch_id=? ORDER BY l.id DESC LIMIT 100",b.ID).Scan(ctx,&result.Movements);err!=nil{return nil,err}
+ }
  if b.ID==legacyID{
-  err:=tx.NewRaw("SELECT id,name,category,price,stock,active AS enabled,0 AS revision,true AS configured FROM concession_products ORDER BY category,name,id").Scan(ctx,&result.Products)
+  err:=tx.NewRaw("SELECT id,name,category,price,stock,active AS enabled,xmin::text::bigint AS revision,true AS configured FROM concession_products ORDER BY category,name,id").Scan(ctx,&result.Products)
   return result,err
  }
  // The global catalog is shared, but the legacy stock is deliberately never
  // used as a default for the new branch. Price is a suggested initial value.
  if err:=tx.NewRaw("SELECT p.id,p.name,p.category,coalesce(i.price,p.price) AS price,coalesce(i.stock,0) AS stock,coalesce(i.enabled,false) AS enabled,coalesce(i.revision,0) AS revision,(i.product_id IS NOT NULL) AS configured FROM concession_products p LEFT JOIN cinema_setup_inventory i ON i.product_id=p.id AND i.branch_id=? ORDER BY p.category,p.name,p.id",b.ID).Scan(ctx,&result.Products);err!=nil{return nil,err}
- err:=tx.NewRaw("SELECT l.id,l.product_id,p.name AS product_name,l.actor_name,l.old_stock,l.new_stock,l.old_price,l.new_price,l.old_enabled,l.new_enabled,l.reason,l.created_at FROM cinema_setup_inventory_log l JOIN concession_products p ON p.id=l.product_id WHERE l.branch_id=? ORDER BY l.id DESC LIMIT 100",b.ID).Scan(ctx,&result.Logs)
+ if !history{return result,nil}
+ err=tx.NewRaw("SELECT l.id,l.product_id,p.name AS product_name,l.actor_name,l.old_stock,l.new_stock,l.old_price,l.new_price,l.old_enabled,l.new_enabled,l.reason,l.created_at FROM cinema_setup_inventory_log l JOIN concession_products p ON p.id=l.product_id WHERE l.branch_id=? ORDER BY l.id DESC LIMIT 100",b.ID).Scan(ctx,&result.Logs)
  return result,err
 }
 func saveInventory(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,w http.ResponseWriter,r *http.Request)(any,error){
- if !a.ManageInventory{return nil,fail(403,"Không có quyền quản lý bỏng nước")}
+ if !a.ManageInventory||b.Status=="DRAFT"&&!a.Setup{return nil,fail(403,"Không có quyền quản lý bỏng nước")}
  productID:=r.PathValue("product")
  if productID==""||len(productID)>100{return nil,fail(400,"Mã sản phẩm không hợp lệ")}
  var in inventoryEntry
  if err:=decode(w,r,&in);err!=nil{return nil,err};if err:=validateInventory(&in);err!=nil{return nil,err}
  var name,category string
- if err:=tx.NewRaw("SELECT name,category FROM concession_products WHERE id=?",productID).Scan(ctx,&name,&category);err!=nil{return nil,err}
+ var suggested int64
+ if err:=tx.NewRaw("SELECT name,category,price FROM concession_products WHERE id=? FOR UPDATE",productID).Scan(ctx,&name,&category,&suggested);err!=nil{return nil,err}
  var old inventoryEntry
- err:=tx.NewRaw("SELECT price,stock,enabled,revision FROM cinema_setup_inventory WHERE branch_id=? AND product_id=? FOR UPDATE",b.ID,productID).Scan(ctx,&old)
+ var err error
+ if b.ID==legacyID{
+  err=tx.NewRaw("SELECT price,stock,active AS enabled,xmin::text::bigint AS revision FROM concession_products WHERE id=?",productID).Scan(ctx,&old)
+ }else{
+ err=tx.NewRaw("SELECT price,stock,enabled,revision FROM cinema_setup_inventory WHERE branch_id=? AND product_id=? FOR UPDATE",b.ID,productID).Scan(ctx,&old)
+ }
  if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
  exists:=err==nil
+ if !exists{old.Price=suggested}
+ if in.Price!=old.Price{if err:=needed(ctx,tx,a.UserID,"stock_price");err!=nil{return nil,err}}
+ if in.Stock!=old.Stock||in.Enabled!=old.Enabled||(!exists&&in.Price==old.Price){if err:=needed(ctx,tx,a.UserID,"stock_manage");err!=nil{return nil,err}}
  if old.Revision!=in.Revision{return nil,fail(409,"Dữ liệu đã thay đổi. Tải lại kho trước khi điều chỉnh.")}
  // Preserve room for stock that can be released from reserved orders.
  if b.Status=="ACTIVE"{
@@ -88,6 +105,12 @@ func saveInventory(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcces
   return inventoryProduct{ID:productID,Name:name,Category:category,Price:old.Price,Stock:old.Stock,Enabled:old.Enabled,Revision:old.Revision,Configured:true},nil
  }
  revision:=old.Revision+1
+ if b.ID==legacyID{
+  if err=tx.NewRaw("UPDATE concession_products SET price=?,stock=?,active=?,updated_at=now() WHERE id=? RETURNING xmin::text::bigint",in.Price,in.Stock,in.Enabled,productID).Scan(ctx,&revision);err!=nil{return nil,err}
+  reason:=fmt.Sprintf("%s · Giá %d → %d · Bán %t → %t",in.Reason,old.Price,in.Price,old.Enabled,in.Enabled)
+  if _,err=tx.ExecContext(ctx,"INSERT INTO concession_stock_log(product_id,branch_id,actor_id,delta,reason) VALUES(?,?,?,?,?)",productID,b.ID,a.UserID,in.Stock-old.Stock,reason);err!=nil{return nil,err}
+  return inventoryProduct{ID:productID,Name:name,Category:category,Price:in.Price,Stock:in.Stock,Enabled:in.Enabled,Revision:revision,Configured:true},nil
+ }
  var oldPrice *int64
  var oldEnabled *bool
  if exists{

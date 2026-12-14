@@ -82,14 +82,16 @@ test(
         ]) {
             await pool.query(`CREATE TEMP TABLE ${table} AS TABLE public.${table} WITH NO DATA`)
         }
-        await pool.query(`SET search_path TO pg_temp;
+        await pool.query(`SET search_path TO pg_temp, public;
+        CREATE TEMP VIEW cinema_staff_scope AS SELECT user_id,branch_id FROM pg_temp.staff_branch_assignments;
         ALTER TABLE cinema_branches ADD PRIMARY KEY (id);
         ALTER TABLE rooms ADD PRIMARY KEY (id);
         INSERT INTO roles(id,name) VALUES ('a','admin'), ('m','manager_staff'), ('t','ticket_staff');
         INSERT INTO users(id,role_id,status) VALUES
             ('admin','a','ACTIVE'), ('mgr','m','ACTIVE'), ('staff','t','ACTIVE'), ('disabled','a','INACTIVE');
         INSERT INTO permissions(id,code) VALUES ('rv','report_view');
-        INSERT INTO role_permissions(role_id,permission_id) VALUES ('m','rv');
+        INSERT INTO permissions(id,code) SELECT code,code FROM public.cinema_access_rules WHERE section=6 AND code<>'report_view';
+        INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM pg_temp.roles r CROSS JOIN pg_temp.permissions p WHERE r.id IN ('m','a');
         INSERT INTO cinema_branches(id,code,name,status) VALUES
             ('${hq1}','HQ001','First','ACTIVE'), ('${hq2}','HQ002','Second','ACTIVE'),
             ('${hq3}','HQ003','Third','DRAFT');
@@ -284,7 +286,13 @@ test(
         await t.test(
             'permission and assignment are rechecked even when reusing a session',
             async () => {
+                await pool.query("DELETE FROM pg_temp.role_permissions WHERE role_id='a' AND permission_id IN ('report_export','report_compare','report_food','report_movie')")
+                await get('revenue/total','admin',403)
+                await get('revenue/by-product?branch_id='+hq1,'admin',403)
+                await get('revenue/by-movie?branch_id='+hq1,'admin',403)
+                await get('revenue/time?branch_id='+hq1+'&format=xlsx','admin',403)
                 await pool.query('DELETE FROM pg_temp.role_permissions')
+                await get('revenue/total','admin',403)
                 await get('revenue/total', 'mgr', 403)
                 await pool.query(
                     "INSERT INTO pg_temp.role_permissions(role_id,permission_id) VALUES('m','rv')",

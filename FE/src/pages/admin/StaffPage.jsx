@@ -1,3 +1,4 @@
+import {roleNames} from '../../services/permissionService'
 import { useEffect, useState } from 'react'
 import { FaEdit, FaEye, FaPlus, FaSearch, FaTrash, FaUser } from 'react-icons/fa'
 import { Link } from 'react-router-dom'
@@ -121,7 +122,7 @@ const StaffPage = () => {
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-gray-900 mb-2">Quản lý Nhân viên</h1>
-              <p className="text-gray-600">Quản lý tài khoản nhân viên và admin hệ thống</p>
+              <p className="text-gray-600">Tạo tài khoản rồi <Link className="text-blue-700 underline" to="/admin/cinemas#phan-cong">phân công chi nhánh</Link> để nhân viên bắt đầu làm việc.</p>
             </div>
             <Link to="/admin/staff/new">
               <Button>
@@ -235,7 +236,7 @@ const StaffPage = () => {
                         <span
                           className={`px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${getRoleBadgeColor(user.role.name)}`}
                         >
-                          {user.role.name}
+                          {roleNames[user.role.name]||user.role.name}
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">

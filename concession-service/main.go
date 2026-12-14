@@ -73,10 +73,8 @@ func(s *server)auth(r *http.Request)(actor,error){
  if err!=nil{return a,fail(403,"Tài khoản không hoạt động")};return a,nil
 }
 func(s *server)allowed(ctx context.Context,a actor,permission string)bool{
- if a.Role=="admin"{return true}
- if a.Role!="manager_staff"&&a.Role!="ticket_staff"{return false}
  var yes bool
- return s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM users u JOIN role_permissions rp ON rp.role_id=u.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.id=? AND p.code=?)",a.ID,permission).Scan(ctx,&yes)==nil&&yes
+ return s.db.NewRaw("SELECT cinema_can(?,?)",a.ID,permission).Scan(ctx,&yes)==nil&&yes
 }
 type endpoint func(http.ResponseWriter,*http.Request,actor)(any,error)
 func(s *server)handle(permission string,h endpoint)http.HandlerFunc{
@@ -108,7 +106,15 @@ func(s *server)saveProduct(w http.ResponseWriter,r *http.Request,a actor)(any,er
  err:=s.db.RunInTx(ctx,nil,func(ctx context.Context,tx bun.Tx)error{
  branchID,err:=staffBranch(ctx,tx,r,a);if err!=nil{return err}
  if branchID!=legacyBranchID{return fail(409,"Quản lý danh mục chung tại HQ001; cấu hình giá theo chi nhánh tại kho")}
+ if id!=""{
+  var current int64
+  var active bool
+  if err=tx.NewRaw("SELECT price,active FROM concession_products WHERE id=? FOR UPDATE",id).Scan(ctx,&current,&active);err!=nil{return err}
+  if active!=p.Active&&!s.allowed(ctx,a,"stock_manage"){return fail(403,"Thiếu quyền mở bán tại kho")}
+  if current!=p.Price&&!s.allowed(ctx,a,"stock_price"){return fail(403,"Thiếu quyền điều chỉnh giá")}
+ }
  if id==""{
+ if !s.allowed(ctx,a,"stock_price")||(p.Stock!=0||p.Active)&&!s.allowed(ctx,a,"stock_manage"){return fail(403,"Thiếu quyền thiết lập giá hoặc tồn kho")}
  if p.Stock<0||p.Stock>1000000{return fail(400,"Tồn kho không hợp lệ")}
  p.ID=uuid.NewString()
  if _,err:=tx.ExecContext(ctx,"INSERT INTO concession_products(id,name,category,description,image_url,price,stock,active) VALUES(?,?,?,?,?,?,?,?)",p.ID,p.Name,p.Category,p.Description,p.ImageURL,p.Price,p.Stock,p.Active);err!=nil{return err}
@@ -153,7 +159,7 @@ func loadBooking(ctx context.Context,db bun.IDB,id string,lock bool)(booking,err
 }
 func(s *server)readOrder(_ http.ResponseWriter,r *http.Request,a actor)(any,error){
  b,err:=loadBooking(r.Context(),s.db,r.PathValue("id"),false);if err!=nil{return nil,err};if b.UserID!=a.ID{return nil,fail(403,"Đơn hàng không thuộc tài khoản")}
- if b.BookingType=="OFFLINE"{if err=requireStaffBranch(r.Context(),s.db,a,b.BranchID);err!=nil{return nil,err}}
+ if b.BookingType=="OFFLINE"{if !s.allowed(r.Context(),a,"ticket_view"){return nil,fail(403,"Thiếu quyền tra cứu vé")};if err=requireStaffBranch(r.Context(),s.db,a,b.BranchID);err!=nil{return nil,err}}
  o,err:=getOrder(r.Context(),s.db,r.PathValue("id"));if err!=nil{return nil,err}
  var paid bool
  if claimable(o.Status)&&b.Status=="CONFIRMED"{
@@ -175,7 +181,7 @@ func(s *server)cart(w http.ResponseWriter,r *http.Request,a actor)(any,error){
  if b.BookingType=="OFFLINE"{if err=requireStaffBranch(ctx,tx,a,b.BranchID);err!=nil{return err}}
  if b.Status!="PENDING"||time.Since(b.CreatedAt)>=5*time.Minute{return fail(409,"Đơn đặt vé đã hết hạn")}
  if b.BookingType=="ONLINE"&&b.CheckoutStatus!="PENDING"{return fail(409,"Đơn đã xác nhận")}
- if b.BookingType=="OFFLINE"&&!s.allowed(ctx,a,"ticket_issue"){return fail(403,"Không có quyền bán tại quầy")}
+ if b.BookingType=="OFFLINE"&&(!s.allowed(ctx,a,"pos_sell")||len(wanted)>0&&!s.allowed(ctx,a,"concession_sell")){return fail(403,"Không có quyền bán tại quầy")}
  var paid bool
  if err=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id=?)",id).Scan(ctx,&paid);err!=nil{return err};if paid{return fail(409,"Đơn đã tạo thanh toán")}
  old,err:=getOrder(ctx,tx,id);if err!=nil{return err}
@@ -275,11 +281,11 @@ func main(){
  mux.HandleFunc("GET /api/v1/admin/concessions/products",s.handle("concession_manage",s.adminCatalog))
  mux.HandleFunc("POST /api/v1/admin/concessions/products",s.handle("concession_manage",s.saveProduct))
  mux.HandleFunc("PUT /api/v1/admin/concessions/products/{id}",s.handle("concession_manage",s.saveProduct))
- mux.HandleFunc("POST /api/v1/admin/concessions/products/{id}/stock",s.handle("concession_manage",s.adjust))
+ mux.HandleFunc("POST /api/v1/admin/concessions/products/{id}/stock",s.handle("stock_manage",s.adjust))
  mux.HandleFunc("GET /api/v1/admin/concessions/fulfillment/branches",s.handle("concession_fulfill",s.fulfillmentBranches))
  mux.HandleFunc("GET /api/v1/admin/concessions/orders",s.handle("concession_fulfill",s.orders))
  mux.HandleFunc("POST /api/v1/admin/concessions/fulfill",s.handle("concession_fulfill",s.fulfill))
- mux.HandleFunc("GET /api/v1/admin/concessions/report",s.handle("concession_manage",s.report))
+ mux.HandleFunc("GET /api/v1/admin/concessions/report",s.handle("report_food",s.report))
  go func(){t:=time.NewTicker(3*time.Second);defer t.Stop();for range t.C{ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second);if err:=s.reconcile(ctx);err!=nil{log.Print(fmt.Errorf("reconcile: %w",err))};cancel()}}()
  log.Fatal((&http.Server{Addr:":8091",Handler:mux,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:30*time.Second}).ListenAndServe())
 }

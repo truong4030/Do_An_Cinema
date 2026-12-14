@@ -1,3 +1,4 @@
+import {has} from '../../../services/permissionService'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { FiChevronRight } from 'react-icons/fi'
 import { formatCurrency as money } from '../../../utils/formatters'
@@ -22,8 +23,8 @@ function PeriodTooltip({ active, payload }) {
   if (!active || !item) return null
   return <div className="rounded-lg border bg-white p-3 shadow-lg text-xs leading-6">
     <strong>{item.label} · {money(item.total)}</strong>
-    <p className="text-blue-700">Vé sau giảm {money(item.ticket)}</p>
-    <p className="text-teal-700">Bỏng nước {money(item.food)}</p>
+    {has('report_ticket')&&<p className="text-blue-700">Vé sau giảm {money(item.ticket)}</p>}
+    {has('report_food')&&<p className="text-teal-700">Bỏng nước {money(item.food)}</p>}
   </div>
 }
 
@@ -31,7 +32,7 @@ export function Trend({ series }) {
   return <section className="report-box">
     <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
       <h3>Doanh thu theo thời gian</h3>
-      <Key />
+      {has('report_ticket')&&has('report_food')&&<Key />}
     </div>
     {!series.some(r => r.total > 0) ? <p className="py-16 text-center text-slate-500 text-sm">
       Chưa có doanh thu trong kỳ này.
@@ -45,8 +46,8 @@ export function Trend({ series }) {
             <YAxis tickFormatter={tickMoney} tick={{ fontSize: 11, fill: '#536277' }}
               tickLine={false} axisLine={false} width={68} />
             <Tooltip cursor={{ fill: '#eff6ff' }} content={<PeriodTooltip />} />
-            <Bar dataKey="ticket" fill="#2563eb" stackId="revenue" isAnimationActive={false} />
-            <Bar dataKey="food" fill="#14b8a6" stackId="revenue" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+            {has('report_ticket')&&has('report_food')?<><Bar dataKey="ticket"  fill="#2563eb" stackId="revenue" isAnimationActive={false} />
+            <Bar dataKey="food" fill="#14b8a6" stackId="revenue" radius={[4, 4, 0, 0]} isAnimationActive={false} /></>:<Bar dataKey="total" fill="#2563eb" isAnimationActive={false}/>}
           </BarChart>
         </ResponsiveContainer>
       </div>}
@@ -89,7 +90,7 @@ export function BranchComparison({ rows, choose, selected }) {
   return <section className="report-box">
     <div className="flex flex-wrap gap-3 items-center justify-between">
       <h3>{selected ? 'Doanh thu tại chi nhánh' : 'So sánh chi nhánh'}</h3>
-      <Key />
+      {has('report_ticket')&&has('report_food')&&<Key />}
     </div>
     <div className="divide-y mt-2 max-h-96 overflow-auto">
       {rows.map(r => <div key={r.branch_id} className="py-4 last:pb-1">
@@ -103,9 +104,9 @@ export function BranchComparison({ rows, choose, selected }) {
             {!selected && total > 0 && <span className="font-normal text-slate-500"> · {percent(r.total_revenue, total)}</span>}
           </span>
         </div>
-        <Stack row={r} max={max} />
+        {has('report_ticket')&&has('report_food')&&<Stack row={r} max={max} />}
         <p className="text-xs text-slate-600 mt-2 leading-5">
-          {number(r.total_tickets)} vé · {number(r.total_bookings)} đơn · Vé sau giảm {money(r.ticket_revenue)} · Bỏng nước {money(r.concession_revenue)}
+          {number(r.total_bookings)} đơn {has('report_ticket')&&<>· {number(r.total_tickets)} vé · Vé sau giảm {money(r.ticket_revenue)}</>} {has('report_food')&&<>· Bỏng nước {money(r.concession_revenue)}</>}
         </p>
       </div>)}
     </div>

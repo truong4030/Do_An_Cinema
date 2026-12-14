@@ -26,8 +26,7 @@ func loadTicketActor(ctx context.Context,db bun.IDB,uid string)(ticketActor,erro
  FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'`,uid).Scan(ctx,&a)
  if errors.Is(err,sql.ErrNoRows){return a,fail(403,"Tài khoản không hoạt động")}
  if err!=nil{return a,err}
- if a.Role=="admin"{a.CanView=true;a.CanIssue=true;return a,nil}
- if (a.Role!="ticket_staff"&&a.Role!="manager_staff")||(!a.CanView&&!a.CanIssue){return a,fail(403,"Không có quyền tra cứu vé")}
+ if (a.Role!="admin"&&a.Role!="ticket_staff"&&a.Role!="manager_staff")||!a.CanView{return a,fail(403,"Không có quyền tra cứu vé")}
  return a,nil
 }
 func(s *server)ticketBranches(_ http.ResponseWriter,r *http.Request)(any,error){
@@ -38,7 +37,7 @@ func(s *server)ticketBranches(_ http.ResponseWriter,r *http.Request)(any,error){
   rows:=[]branchRecord{}
   q:="SELECT "+branchColumns+" FROM cinema_branches WHERE status='ACTIVE'"
   args:=[]any{}
-  if a.Role!="admin"{q+=" AND id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?)";args=append(args,uid)}
+  if a.Role!="admin"{q+=" AND id IN (SELECT branch_id FROM cinema_staff_scope WHERE user_id=?)";args=append(args,uid)}
   if err=tx.NewRaw(q+" ORDER BY code",args...).Scan(ctx,&rows);err!=nil{return err}
   for _,b:=range rows{result=append(result,ticketBranch{branchRecord:b,CanIssue:a.CanIssue})}
   return nil
@@ -53,6 +52,7 @@ func(s *server)ticketShowtimes(_ http.ResponseWriter,r *http.Request)(any,error)
  err=s.db.RunInTx(r.Context(),&sql.TxOptions{ReadOnly:true,Isolation:sql.LevelRepeatableRead},func(ctx context.Context,tx bun.Tx)error{
   a,err:=loadTicketActor(ctx,tx,uid);if err!=nil{return err}
   if err=requirePOSBranch(ctx,tx,uid,branch,posActor{Role:a.Role});err!=nil{return err}
+  if err:=needed(ctx,tx,uid,"booking_history");err!=nil{return err}
   // Historic sold showtimes remain searchable; no future-only filter.
   from:=` FROM showtimes st JOIN rooms r ON r.id=st.room_id
   JOIN cinema_branches b ON b.id=r.branch_id JOIN movies mv ON mv.id=st.movie_id

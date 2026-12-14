@@ -25,7 +25,7 @@ func TestValidPrintID(t *testing.T) {
 func TestPrintBranchRequiresExplicitID(t *testing.T){
  for _,query:=range []string{"","?branch_id=bad"}{
   r:=httptest.NewRequest("GET","/admin/concessions/bookings/test"+query,nil)
-  _,err:=printBranch(context.Background(),nil,r,actor{},false)
+  _,err:=printBranch(context.Background(),nil,r,actor{})
   var p problem
   if !errors.As(err,&p)||p.code!=400{t.Fatalf("expected 400 for %q, got %v",query,err)}
  }

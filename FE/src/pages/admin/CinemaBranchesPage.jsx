@@ -8,7 +8,8 @@ import {errorText} from '../../services/concessionService'
 
 const blank={code:'',name:'',city:'Hà Nội',address:'',phone:'',image_url:''}
 const planDefault={room_number:'',room_type:'STANDARD',capacity:150}
-const roles={manager_staff:'Quản lý rạp',ticket_staff:'Nhân viên bán vé'}
+import StaffAssignments from '../../components/admin/StaffAssignments'
+import {has} from '../../services/permissionService'
 const fields=[['code','Mã chi nhánh',20],['name','Tên chi nhánh',150],['city','Thành phố',100],['address','Địa chỉ',500],['phone','Hotline',40],['image_url','URL ảnh HTTPS',2000]]
 const control='w-full border rounded-lg p-2 text-gray-900'
 const button='px-4 py-2 rounded-lg bg-blue-600 text-white disabled:bg-gray-300'
@@ -67,7 +68,7 @@ export default function CinemaBranchesPage(){
   {loading&&<p>Đang tải dữ liệu chi nhánh…</p>}
   {(!selected||detail)&&<form onSubmit={save} className="bg-white border rounded-xl p-5 space-y-3"><h2 className="font-bold text-lg">{selected?'Thông tin '+detail.branch.code:'Thêm chi nhánh mới'}</h2><div className="grid md:grid-cols-2 gap-3">{fields.map(([key,label,max])=><label key={key} className="text-sm">{label}<input className={control} value={form[key]} maxLength={max} disabled={busy||(key==='code'&&!!selected)} required={key==='code'||key==='name'} onChange={e=>setForm(prev=>({...prev,[key]:key==='code'?e.target.value.toUpperCase():e.target.value}))}/></label>)}</div><button className={button} disabled={busy||loading}>{selected?'Lưu thông tin':'Tạo chi nhánh dự kiến'}</button></form>}
   {detail&&<Link className="inline-block rounded-lg bg-indigo-600 px-4 py-2 text-white" to={'/admin/branch-workspace/'+selected}>Mở không gian chi nhánh {detail.branch.code}</Link>}
-  {detail&&<section className="bg-white border rounded-xl p-5 space-y-3">
+  {detail&&has("room_view")&&(!draft||has("branch_setup")&&has("room_manage"))&&<section className="bg-white border rounded-xl p-5 space-y-3">
    <h2 className="font-bold text-lg">{draft?'Kế hoạch phòng chiếu':'Phòng chiếu hiện hữu'}</h2>
    {!draft?<><p>{detail.rooms.length} phòng thực tế · {detail.rooms.reduce((sum,r)=>sum+r.actual_seats,0)} vị trí ghế thực tế</p><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Phòng</th><th>Loại</th><th>Ghế thực tế / sức chứa</th><th>Trạng thái</th></tr></thead><tbody>{detail.rooms.map(r=><tr key={r.id} className="border-t"><td className="py-2">{r.room_number}</td><td>{r.room_type}</td><td>{r.actual_seats} / {r.capacity}</td><td>{r.status==='ACTIVE'?'Hoạt động':r.status==='MAINTENANCE'?'Bảo trì':'Ngừng hoạt động'}</td></tr>)}</tbody></table></div></>:<>
     <p className="font-medium">{detail.rooms.length} phòng đã khởi tạo · {detail.rooms.reduce((sum,r)=>sum+r.actual_seats,0)} ghế đã lưu trong không gian thiết lập.</p>
@@ -78,7 +79,6 @@ export default function CinemaBranchesPage(){
     <button className={button} disabled={busy||!preview.length}>Lưu phòng dự kiến</button></form>
    </>}
   </section>}
-  {detail&&<section className="bg-white border rounded-xl p-5"><h2 className="font-bold text-lg mb-3">{draft?'Phân công nhân viên thiết lập':'Nhân viên chi nhánh'}</h2><p className="text-sm text-gray-600 mb-3">{draft?'Chọn nhân viên đang hoạt động. Phân công có hiệu lực trong không gian thiết lập kết hợp quyền seat_manage hoặc showtime_manage; chưa thay đổi quyền bán hàng HQ001.':'Phân công nhân viên tại rạp đã chọn. Quyền nghiệp vụ vẫn được kiểm tra bằng RBAC kết hợp phạm vi chi nhánh.'}</p>
-   <div className="divide-y">{detail.staff.map(u=><label className="flex items-center gap-3 py-2" key={u.id}><input type="checkbox" checked={u.assigned} disabled={busy||(!u.assigned&&String(u.status).toUpperCase()!=='ACTIVE')} onChange={e=>mutate(()=>cinemaService.assign(selected,u.id,e.target.checked),'Đã lưu phân công chi nhánh.')}/><span>{u.name} · {roles[u.role]||u.role}{String(u.status).toUpperCase()!=='ACTIVE'?' (Không hoạt động)':''}</span></label>)}{!detail.staff.length&&<p>Chưa có tài khoản nhân viên.</p>}</div></section>}
+  <StaffAssignments branches={branches}/>
  </div></AdminLayout>
 }

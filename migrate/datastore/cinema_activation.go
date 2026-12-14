@@ -14,20 +14,7 @@ func CreateCinemaActivation(ctx context.Context,db *bun.DB)error{
  IF OLD.status<>'DRAFT' OR NEW.status<>'ACTIVE' OR NOT EXISTS(SELECT 1 FROM cinema_branch_activations WHERE branch_id=NEW.id) THEN RAISE EXCEPTION 'Use validated cinema activation' USING ERRCODE='23514'; END IF; END IF; RETURN NEW; END; $gate$`,
    `DROP TRIGGER IF EXISTS cinema_guard_activation_trigger ON cinema_branches`,
    `CREATE TRIGGER cinema_guard_activation_trigger BEFORE INSERT OR UPDATE OF status ON cinema_branches FOR EACH ROW EXECUTE FUNCTION cinema_guard_activation()`,
-   `CREATE OR REPLACE FUNCTION cinema_activation_blockers(bid text) RETURNS text[] LANGUAGE plpgsql AS $ready$
- DECLARE a text[]:=ARRAY[]::text[]; bstatus text;
- BEGIN
- SELECT status INTO bstatus FROM cinema_branches WHERE id=bid;
- IF bstatus IS DISTINCT FROM 'DRAFT' THEN RETURN ARRAY['Chi nhánh không ở trạng thái DRAFT']; END IF;
- IF NOT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=bid AND completed_at IS NOT NULL) THEN RETURN ARRAY['Cần chuyển dữ liệu vận hành trước']; END IF;
- IF NOT EXISTS(SELECT 1 FROM rooms WHERE branch_id=bid) OR EXISTS(SELECT 1 FROM rooms r WHERE r.branch_id=bid AND (r.status<>'INACTIVE' OR r.capacity<>(SELECT count(*) FROM seats WHERE room_id=r.id) OR NOT EXISTS(SELECT 1 FROM seats WHERE room_id=r.id AND status='AVAILABLE') OR NOT EXISTS(SELECT 1 FROM cinema_room_branches x WHERE x.room_id=r.id AND x.branch_id=bid))) THEN a:=array_append(a,'Phòng hoặc sơ đồ ghế chưa hợp lệ'); END IF;
- IF NOT EXISTS(SELECT 1 FROM showtimes st JOIN rooms r ON r.id=st.room_id WHERE r.branch_id=bid AND st.status='PREPARED' AND st.start_time>clock_timestamp()) THEN a:=array_append(a,'Chưa có suất chiếu tương lai'); END IF;
- IF EXISTS(SELECT 1 FROM showtimes st JOIN rooms r ON r.id=st.room_id JOIN movies m ON m.id=st.movie_id WHERE r.branch_id=bid AND st.status='PREPARED' AND (st.start_time<=clock_timestamp() OR m.status NOT IN ('SHOWING','UPCOMING') OR m.duration NOT BETWEEN 1 AND 600 OR st.end_time<>st.start_time+m.duration*interval '1 minute' OR st.format NOT IN ('2D','3D','IMAX') OR (r.room_type='IMAX')<>(st.format='IMAX') OR st.base_price NOT BETWEEN 2 AND 10000000 OR mod(st.base_price,2)<>0)) THEN a:=array_append(a,'Hủy lịch quá hạn hoặc sai cấu hình; tạo lịch mới với giá nguyên chẵn'); END IF;
- IF EXISTS(SELECT 1 FROM showtimes x JOIN showtimes y ON x.room_id=y.room_id AND x.id<y.id JOIN rooms r ON r.id=x.room_id WHERE r.branch_id=bid AND x.status='PREPARED' AND y.status='PREPARED' AND x.start_time<y.end_time+interval '15 minutes' AND y.start_time<x.end_time+interval '15 minutes') THEN a:=array_append(a,'Lịch chiếu trùng phòng'); END IF;
- IF NOT EXISTS(SELECT 1 FROM staff_branch_assignments sa JOIN users u ON u.id=sa.user_id JOIN roles r ON r.id=u.role_id WHERE sa.branch_id=bid AND upper(u.status)='ACTIVE' AND r.name IN ('manager_staff','ticket_staff') AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='ticket_issue') AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='payment_process')) THEN a:=array_append(a,'Chưa phân công nhân viên có quyền bán vé và thanh toán'); END IF;
- IF NOT EXISTS(SELECT 1 FROM staff_branch_assignments sa JOIN users u ON u.id=sa.user_id JOIN roles r ON r.id=u.role_id JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE sa.branch_id=bid AND upper(u.status)='ACTIVE' AND r.name IN ('manager_staff','ticket_staff') AND p.code='concession_fulfill') THEN a:=array_append(a,'Chưa phân công nhân viên giao bỏng nước'); END IF;
- IF NOT EXISTS(SELECT 1 FROM cinema_setup_inventory WHERE branch_id=bid AND enabled AND stock>0) THEN a:=array_append(a,'Chưa có bỏng nước sẵn hàng'); END IF;
- RETURN a; END; $ready$`,
+   activationReadiness,
    `CREATE OR REPLACE FUNCTION cinema_activate_branch(bid text,actor text) RETURNS void LANGUAGE plpgsql AS $activate$
  DECLARE problems text[]; bs text;
  BEGIN
@@ -134,3 +121,18 @@ const assetGuard=`CREATE OR REPLACE FUNCTION cinema_guard_unopened_assets() RETU
     END IF;
     RETURN NEW;
    END; $assets$`
+
+const activationReadiness=`CREATE OR REPLACE FUNCTION cinema_activation_blockers(bid text) RETURNS text[] LANGUAGE plpgsql AS $ready$
+ DECLARE a text[]:=ARRAY[]::text[]; bstatus text;
+ BEGIN
+ SELECT status INTO bstatus FROM cinema_branches WHERE id=bid;
+ IF bstatus IS DISTINCT FROM 'DRAFT' THEN RETURN ARRAY['Chi nhánh không ở trạng thái DRAFT']; END IF;
+ IF NOT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=bid AND completed_at IS NOT NULL) THEN RETURN ARRAY['Cần chuyển dữ liệu vận hành trước']; END IF;
+ IF NOT EXISTS(SELECT 1 FROM rooms WHERE branch_id=bid) OR EXISTS(SELECT 1 FROM rooms r WHERE r.branch_id=bid AND (r.status<>'INACTIVE' OR r.capacity<>(SELECT count(*) FROM seats WHERE room_id=r.id) OR NOT EXISTS(SELECT 1 FROM seats WHERE room_id=r.id AND status='AVAILABLE') OR NOT EXISTS(SELECT 1 FROM cinema_room_branches x WHERE x.room_id=r.id AND x.branch_id=bid))) THEN a:=array_append(a,'Phòng hoặc sơ đồ ghế chưa hợp lệ'); END IF;
+ IF NOT EXISTS(SELECT 1 FROM showtimes st JOIN rooms r ON r.id=st.room_id WHERE r.branch_id=bid AND st.status='PREPARED' AND st.start_time>clock_timestamp()) THEN a:=array_append(a,'Chưa có suất chiếu tương lai'); END IF;
+ IF EXISTS(SELECT 1 FROM showtimes st JOIN rooms r ON r.id=st.room_id JOIN movies m ON m.id=st.movie_id WHERE r.branch_id=bid AND st.status='PREPARED' AND (st.start_time<=clock_timestamp() OR m.status NOT IN ('SHOWING','UPCOMING') OR m.duration NOT BETWEEN 1 AND 600 OR st.end_time<>st.start_time+m.duration*interval '1 minute' OR st.format NOT IN ('2D','3D','IMAX') OR (r.room_type='IMAX')<>(st.format='IMAX') OR st.base_price NOT BETWEEN 2 AND 10000000 OR mod(st.base_price,2)<>0)) THEN a:=array_append(a,'Hủy lịch quá hạn hoặc sai cấu hình; tạo lịch mới với giá nguyên chẵn'); END IF;
+ IF EXISTS(SELECT 1 FROM showtimes x JOIN showtimes y ON x.room_id=y.room_id AND x.id<y.id JOIN rooms r ON r.id=x.room_id WHERE r.branch_id=bid AND x.status='PREPARED' AND y.status='PREPARED' AND x.start_time<y.end_time+interval '15 minutes' AND y.start_time<x.end_time+interval '15 minutes') THEN a:=array_append(a,'Lịch chiếu trùng phòng'); END IF;
+ IF NOT EXISTS(SELECT 1 FROM cinema_staff_scope sa JOIN users u ON u.id=sa.user_id JOIN roles r ON r.id=u.role_id WHERE sa.branch_id=bid AND upper(u.status)='ACTIVE' AND r.name IN ('manager_staff','ticket_staff') AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='pos_sell') AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='payment_process')) THEN a:=array_append(a,'Chưa phân công nhân viên có quyền bán vé và thanh toán'); END IF;
+ IF NOT EXISTS(SELECT 1 FROM cinema_staff_scope sa JOIN users u ON u.id=sa.user_id JOIN roles r ON r.id=u.role_id JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE sa.branch_id=bid AND upper(u.status)='ACTIVE' AND r.name IN ('manager_staff','ticket_staff') AND p.code='concession_fulfill') THEN a:=array_append(a,'Chưa phân công nhân viên giao bỏng nước'); END IF;
+ IF NOT EXISTS(SELECT 1 FROM cinema_setup_inventory WHERE branch_id=bid AND enabled AND stock>0) THEN a:=array_append(a,'Chưa có bỏng nước sẵn hàng'); END IF;
+ RETURN a; END; $ready$`

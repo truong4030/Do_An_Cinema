@@ -14,7 +14,7 @@ export function withOperations(section, Page) {
     const [branches, setBranches] = useState(null)
     const [error, setError] = useState('')
     const [retry, setRetry] = useState(0)
-    const permission = section === 'showtimes' ? 'manage_showtimes' : 'manage_rooms'
+    const permission = section === 'showtimes' ? 'manage_showtimes' : section === 'seats' ? 'manage_seats' : 'view_rooms'
     useEffect(() => {
       let live = true
       setError('')

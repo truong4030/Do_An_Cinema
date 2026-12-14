@@ -1,3 +1,4 @@
+import {canOpen} from '../../services/permissionService'
 import { cinemaService } from '../../services/cinemaService'
 import { useState, useEffect } from 'react'
 import {
@@ -31,9 +32,7 @@ export default function AdminLayout({ children, operations = false }) {
   const [adminUser, setAdminUser] = useState(() => 
     JSON.parse(localStorage.getItem('adminUser') || '{}')
   )
-  const userPermissions = adminUser?.permissions || []
-  const canWorkspace=adminUser.role==='admin'||userPermissions.includes('concession_manage')||
-    (adminUser.role==='manager_staff'&&(userPermissions.includes('seat_manage')||userPermissions.includes('showtime_manage')))
+  const canWorkspace=canOpen('/admin/branch-workspace',adminUser)
   const [workspaceBranches,setWorkspaceBranches]=useState([])
   const workspaceID=location.pathname.match(/^\/admin\/branch-workspace\/([^/]+)$/)?.[1]||''
   useEffect(()=>{
@@ -69,20 +68,7 @@ export default function AdminLayout({ children, operations = false }) {
     return () => window.removeEventListener('adminUserUpdated', handleAdminUserUpdate)
   }, [])
 
-  const hasPermission = (permissionCode) => {
-    if (!permissionCode) return true
-    return (["report_view","voucher_manage","concession_manage","concession_fulfill","ticket_view","ticket_issue"].includes(permissionCode) && adminUser.role === "admin") || userPermissions.includes(permissionCode)
-  }
-
-  const isItemVisible = (item) => {
-    if (['seat_manage','showtime_manage'].includes(item.permission))
-      return adminUser.role === 'admin' || (adminUser.role === 'manager_staff' && hasPermission(item.permission))
-    if (item.workspaceOnly) return canWorkspace
-    if (item.adminOnly) return adminUser.role === 'admin'
-    if (!item.permission) return true
-
-    return hasPermission(item.permission)
-  }
+  const isItemVisible = item => canOpen(item.path,adminUser)
 
   const handleLogout = () => {
     localStorage.removeItem('adminToken')
@@ -98,9 +84,8 @@ export default function AdminLayout({ children, operations = false }) {
   const navItems = [
     {
       path: '/admin/dashboard',
-      label: 'Dashboard',
+      label: 'Tổng quan',
       icon: FaChartBar,
-      permission: 'profile_view',
     },
     {path:"/admin/branch-workspace", label:"Không gian chi nhánh", icon:FaDoorOpen, workspaceOnly:true},
     {path:"/admin/cinemas", label:"Quản lý chi nhánh", icon:FaDoorOpen, adminOnly:true},
@@ -111,73 +96,61 @@ export default function AdminLayout({ children, operations = false }) {
       path: '/admin/movies',
       label: 'Quản lý phim',
       icon: FaFilm,
-      permission: 'movie_manage',
     },
     {
       path: '/admin/news',
       label: 'Tin tức',
       icon: FaNewspaper,
-      permission: 'news_manage',
     },
     {
       path: '/admin/rooms',
       label: 'Phòng chiếu',
       icon: FaDoorOpen,
-      permission: 'seat_manage',
     },
     {
       path: '/admin/seats',
       label: 'Ghế ngồi',
       icon: FaCouch,
-      permission: 'seat_manage',
     },
     {
       path: '/admin/showtimes',
       label: 'Lịch chiếu',
       icon: FaClock,
-      permission: 'showtime_manage',
     },
     {
       path: '/admin/box-office',
       label: 'Bán vé tại quầy',
       icon: FaShoppingCart,
-      permission: 'ticket_issue',
     },
     {
       path: '/admin/ticket-search',
-      label: 'Xuất vé',
+      label: adminUser.permissions?.includes('ticket_issue')?'Tra cứu và xuất vé':adminUser.permissions?.includes('ticket_reprint')?'Tra cứu và in lại vé':'Tra cứu vé',
       icon: FaSearch,
-      permission: 'ticket_view',
     },
     {
       path: '/admin/revenue',
       label: 'Doanh thu',
       icon: FaMoneyBillWave,
-      permission: 'report_view',
     },
     {
       path: '/admin/staff',
       label: 'Nhân viên',
       icon: FaUser,
-      permission: 'staff_manage',
     },
     {
       path: '/admin/permissions',
       label: 'Phân quyền',
       icon: FaUserShield,
-      permission: 'permission_manage',
     },
     {
       path: '/admin/chatbot-documents',
-      label: 'Chatbot Documents',
+      label: 'Tài liệu Chatbot',
       icon: FaRobot,
-      permission: 'news_manage',
     },
     {
       path: '/admin/chatbot-catalog',
       label: 'Dịch vụ Chatbot',
       icon: FaRobot,
-      permission: 'news_manage',
     },
   ]
 
@@ -220,6 +193,7 @@ export default function AdminLayout({ children, operations = false }) {
             </div>
 
             <div className="flex items-center gap-4">
+              {adminUser.role==='ticket_staff' && <span className="text-sm text-white">{adminUser.branches?.[0]?.code}</span>}
               {!operations&&canWorkspace&&workspaceBranches.length>0&&<select aria-label="Mở không gian chi nhánh" title="Mở không gian thiết lập chi nhánh" className="hidden md:block max-w-48 rounded bg-slate-700 text-white px-2 py-1.5 text-sm border border-slate-500" value={workspaceID} onChange={e=>navigate('/admin/branch-workspace/'+e.target.value)}>
                 <option value="" disabled>Không gian chi nhánh</option>
                 {workspaceBranches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}

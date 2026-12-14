@@ -44,7 +44,7 @@ func readPreparation(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
   (SELECT count(*) FROM cinema_setup_rooms WHERE branch_id=?) AS rooms,
   (SELECT count(*) FROM cinema_setup_seats WHERE branch_id=?) AS seats,
   (SELECT count(*) FROM cinema_setup_showtimes WHERE branch_id=? AND start_time>now()) AS future_showtimes,
-  (SELECT count(*) FROM staff_branch_assignments sa JOIN users u ON u.id=sa.user_id JOIN roles r ON r.id=u.role_id WHERE sa.branch_id=? AND upper(u.status)='ACTIVE' AND r.name IN ('manager_staff','ticket_staff')) AS staff,
+  (SELECT count(*) FROM cinema_staff_scope sa JOIN users u ON u.id=sa.user_id JOIN roles r ON r.id=u.role_id WHERE sa.branch_id=? AND upper(u.status)='ACTIVE' AND r.name IN ('manager_staff','ticket_staff')) AS staff,
   (SELECT count(*) FROM cinema_setup_inventory WHERE branch_id=? AND enabled AND stock>0) AS enabled_products`,
   b.ID,b.ID,b.ID,b.ID,b.ID,b.ID,b.ID,b.ID).Scan(ctx,&d)
  if err!=nil{return d,err}
@@ -77,7 +77,7 @@ func readPreparation(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAcc
  return d,nil
 }
 func preparationDetail(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){
- if !a.ManageRooms&&!a.ManageShowtimes{return nil,fail(403,"Không có quyền kiểm tra cấu hình phòng hoặc lịch chiếu")}
+ if !a.Setup||!a.ManageRooms&&!a.ManageSeats&&!a.ManageShowtimes{return nil,fail(403,"Không có quyền kiểm tra cấu hình phòng hoặc lịch chiếu")}
  return readPreparation(ctx,tx,b,a)
 }
 func prepareWorkspace(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,_ *http.Request)(any,error){

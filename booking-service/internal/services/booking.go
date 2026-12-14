@@ -201,7 +201,7 @@ func (s *BookingService) CreateBooking(ctx context.Context,userID,showtimeID str
  if staff&&branch==""{return nil,fmt.Errorf("%w: cần chọn chi nhánh bán vé",ErrInvalidBookingData)}
  scope,err:=readSellableScope(ctx,s.db,showtimeID);if err!=nil{return nil,err}
  if err=checkExpectedBookingBranch(staff,branch,scope.BranchID);err!=nil{return nil,err}
- permission:="booking_create";if staff{permission="ticket_issue"}
+ permission:="booking_create";if staff{permission="pos_sell"}
  if err=authorizeBooking(ctx,s.db,userID,scope.BranchID,permission,staff,false);err!=nil{return nil,err}
  if staff{if err=authorizeBooking(ctx,s.db,userID,scope.BranchID,"payment_process",true,false);err!=nil{return nil,err}}
  if _,err=readPricedSeats(ctx,s.db,showtimeID,scope.RoomID,seatIDs);err!=nil{return nil,err}
@@ -266,7 +266,7 @@ func(s *BookingService)AuthorizeBookingRead(ctx context.Context,b *models.Bookin
   if err:=s.db.NewRaw("SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND upper(status)='ACTIVE')",uid).Scan(ctx,&active);err!=nil{return err}
   if !active{return ErrBranchAccess};return nil
  }
- for _,permission:=range []string{"ticket_view","ticket_issue"}{
+ for _,permission:=range []string{"ticket_view"}{
   err:=authorizeBooking(ctx,s.db,uid,b.BranchID,permission,true,false)
   if err==nil{return nil};if !errors.Is(err,ErrBranchAccess){return err}
  }

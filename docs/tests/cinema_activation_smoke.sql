@@ -9,7 +9,7 @@ DECLARE
 BEGIN
  SELECT u.id INTO STRICT uid FROM users u JOIN roles r ON r.id=u.role_id WHERE r.name='admin' AND upper(u.status)='ACTIVE' LIMIT 1;
  SELECT u.id INTO STRICT seller FROM users u JOIN roles r ON r.id=u.role_id WHERE r.name IN ('ticket_staff','manager_staff') AND upper(u.status)='ACTIVE'
- AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='ticket_issue')
+ AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='pos_sell')
  AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='payment_process') LIMIT 1;
  SELECT u.id INTO STRICT fulfiller FROM users u JOIN roles r ON r.id=u.role_id JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE r.name IN ('ticket_staff','manager_staff') AND upper(u.status)='ACTIVE' AND p.code='concession_fulfill' LIMIT 1;
  SELECT id,duration INTO STRICT mid,dur FROM movies WHERE status IN ('SHOWING','UPCOMING') AND duration BETWEEN 1 AND 600 LIMIT 1;
@@ -31,7 +31,9 @@ BEGIN
  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS missing operational prerequisites blocked'; END;
  UPDATE showtimes SET status='CANCELED',updated_at=now() WHERE id=tid;
  INSERT INTO showtimes(id,room_id,movie_id,start_time,end_time,format,base_price,status) VALUES(fresh,rid,mid,start_at,start_at+dur*interval '1 minute','2D',60000,'PREPARED');
- INSERT INTO staff_branch_assignments(user_id,branch_id) VALUES(seller,bid),(fulfiller,bid) ON CONFLICT DO NOTHING;
+ -- Use the fixture cinema temporarily. ROLLBACK restores original sites.
+ DELETE FROM staff_branch_assignments WHERE user_id IN(seller,fulfiller);
+ INSERT INTO staff_branch_assignments(user_id,branch_id) SELECT DISTINCT id,bid FROM unnest(ARRAY[seller,fulfiller]) id;
  INSERT INTO cinema_setup_inventory(branch_id,product_id,price,stock,enabled) VALUES(bid,pid,25000,10,true);
  IF cardinality(cinema_activation_blockers(bid))<>0 THEN RAISE EXCEPTION 'Expected ready: %',cinema_activation_blockers(bid); END IF;
  IF (SELECT status FROM cinema_branches WHERE id=bid)<>'DRAFT' THEN RAISE EXCEPTION 'Unexpected auto activation'; END IF;

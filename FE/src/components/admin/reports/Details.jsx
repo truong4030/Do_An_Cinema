@@ -1,3 +1,5 @@
+import {has} from '../../../services/permissionService'
+import {Export} from './ReportTable'
 import { useState } from 'react'
 import { FiChevronRight } from 'react-icons/fi'
 import { formatCurrency as money } from '../../../utils/formatters'
@@ -13,6 +15,7 @@ export function TimeDetails({ scope }) {
     {({ time }) => {
       const series = chartPeriods(time, scope)
       return <>
+        {has('report_export')&&<Export scope={scope} report="time" params={{group_by:group,limit:1000}} title="Xuất Excel theo thời gian (tối đa 1.000 kỳ)"/>}
         <Trend series={series} />
         <section className="report-box">
           <h3>Chi tiết theo {group === 'day' ? 'ngày' : group === 'month' ? 'tháng' : 'năm'}</h3>

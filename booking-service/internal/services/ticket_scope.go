@@ -3,7 +3,7 @@ package services
 import (
  "context"
  "database/sql"
- "errors"
+ 
 
  "booking-service/internal/types"
  "github.com/google/uuid"
@@ -22,15 +22,8 @@ func validateTicketSearch(branch,booking,showtime,ticket string)error{
 }
 
 func authorizeTicketBranch(ctx context.Context,db bun.IDB,uid,branch string,issue,lock bool)error{
- perms:=[]string{"ticket_issue"}
- if !issue{perms=append(perms,"ticket_view")}
- allowed:=false
- for _,p:=range perms{
-  err:=authorizeBooking(ctx,db,uid,branch,p,true,lock)
-  if err==nil{allowed=true;break}
-  if !errors.Is(err,ErrBranchAccess){return err}
- }
- if !allowed{return ErrBranchAccess}
+ if err:=authorizeBooking(ctx,db,uid,branch,"ticket_view",true,lock);err!=nil{return err}
+ if issue{if err:=authorizeBooking(ctx,db,uid,branch,"ticket_admit",true,lock);err!=nil{return err}}
  var active bool
  if err:=db.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branches WHERE id=? AND status='ACTIVE')",branch).Scan(ctx,&active);err!=nil{return err}
  if !active{return ErrBranchAccess}
@@ -71,6 +64,7 @@ func(s *BookingService) SearchTickets(ctx context.Context,uid,branch,booking,sho
  var rows []*types.TicketWithBookingInfo
  err:=s.db.RunInTx(ctx,&sql.TxOptions{ReadOnly:true,Isolation:sql.LevelRepeatableRead},func(ctx context.Context,tx bun.Tx)error{
   if err:=authorizeTicketBranch(ctx,tx,uid,branch,false,false);err!=nil{return err}
+  if showtime!=""{if err:=authorizeBooking(ctx,tx,uid,branch,"booking_history",true,false);err!=nil{return err}}
   var err error;rows,err=readScopedTickets(ctx,tx,branch,booking,showtime,ticket);return err
  })
  return rows,err

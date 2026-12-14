@@ -1,3 +1,4 @@
+import {currentStaff} from '../../services/permissionService'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { FaArrowLeft, FaCheckCircle, FaFilm, FaTicketAlt } from 'react-icons/fa'
@@ -147,7 +148,7 @@ export default function BoxOfficePage(){
       </div>
       <ConcessionReceipt bookingId={b.id} light/>
       <div className="flex justify-center gap-3 mt-6">
-        <button className="bg-green-600 text-white px-5 py-3 rounded-lg flex gap-2 items-center" onClick={()=>navigate('/admin/ticket-search?bookingId='+encodeURIComponent(b.id)+'&branch_id='+encodeURIComponent(b.branch_id))}><FaTicketAlt/> Xuất / In vé</button>
+        <button className="bg-green-600 text-white px-5 py-3 rounded-lg flex gap-2 items-center" onClick={()=>navigate('/admin/ticket-search?bookingId='+encodeURIComponent(b.id)+'&branch_id='+encodeURIComponent(b.branch_id))}><FaTicketAlt/> {currentStaff().permissions.includes('ticket_issue')?'Xuất / In vé':'Tra cứu vé'}</button>
         <button className="bg-blue-600 text-white px-5 py-3 rounded-lg" onClick={()=>{changeBranch(b.branch_id);setRefreshBranches(n=>n+1);navigate('/admin/box-office',{replace:true,state:null})}}>Bán vé mới</button>
       </div>
     </div></AdminLayout>
@@ -161,10 +162,10 @@ export default function BoxOfficePage(){
     <div className="bg-white rounded-xl shadow p-5">
       <label htmlFor="pos-branch" className="block font-bold mb-2">Chi nhánh làm việc</label>
       <div className="flex flex-wrap gap-3">
-        <select id="pos-branch" value={branchId} disabled={branchLoading||loading} onChange={e=>changeBranch(e.target.value)} className="border rounded-lg p-3 min-w-[260px]">
+        {currentStaff().role==='ticket_staff'?<strong className="block p-2">{activeBranch?.code} – {activeBranch?.name}</strong>:<select id="pos-branch" value={branchId} disabled={branchLoading||loading} onChange={e=>changeBranch(e.target.value)} className="border rounded-lg p-3 min-w-[260px]">
           <option value="">Chọn chi nhánh</option>
           {branches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
-        </select>
+        </select>}
         <button disabled={branchLoading||loading} onClick={()=>{changeBranch('');setRefreshBranches(n=>n+1)}} className="border rounded-lg px-4 py-3 disabled:opacity-50">Làm mới phân công</button>
       </div>
       {branchLoading?<p className="mt-2 text-gray-500">Đang kiểm tra quyền chi nhánh…</p>:branchError?<p role="alert" className="mt-2 text-red-700">{branchError}</p>:branches.length===0?<p className="mt-2 text-amber-700">Không có chi nhánh đang mở bán được phân công.</p>:activeBranch?<p className="mt-2 text-blue-700">{activeBranch.address||activeBranch.name}</p>:<p className="mt-2 text-gray-500">Chọn rạp trước khi bán vé.</p>}

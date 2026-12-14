@@ -1,3 +1,4 @@
+import {currentStaff} from '../../services/permissionService'
 import {useEffect,useRef,useState} from 'react'
 import AdminLayout from '../../components/admin/AdminLayout'
 import {concessionService,money,errorText} from '../../services/concessionService'
@@ -103,7 +104,7 @@ export default function ConcessionOrdersPage(){
  return <AdminLayout><main className="p-6 space-y-5 text-gray-900">
   <header><h1 className="text-2xl font-bold">Giao bỏng nước</h1><p>Chọn rạp làm việc, quét mã nhận hàng và đối chiếu trước khi giao.</p></header>
   <div className="border rounded-xl bg-white p-4 space-y-2">
-   <label className="block font-bold">Chi nhánh làm việc<select className="block border rounded p-2 mt-2 min-w-64" value={id} onChange={e=>setId(e.target.value)} disabled={busy||loading}><option value="">Chọn chi nhánh</option>{branches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}</select></label>
+   <label className="block font-bold">Chi nhánh làm việc{currentStaff().role==='ticket_staff'?<strong className="block p-2">{branch?.code} – {branch?.name}</strong>:<select className="block border rounded p-2 mt-2 min-w-64" value={id} onChange={e=>setId(e.target.value)} disabled={busy||loading}><option value="">Chọn chi nhánh</option>{branches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}</select>}</label>
    <button className="border rounded px-3 py-2" disabled={busy||loading} onClick={()=>setReload(n=>n+1)}>Làm mới phân công</button>
    {loading?<p>Đang kiểm tra quyền…</p>:!branch&&<p>Chưa chọn hoặc không có chi nhánh được phép giao hàng.</p>}
    {error&&<p className="text-red-700">{error}</p>}

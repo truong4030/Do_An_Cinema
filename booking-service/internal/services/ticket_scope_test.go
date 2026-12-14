@@ -68,7 +68,7 @@ func TestScopedTicketReadsWithDB(t *testing.T){
   good,e:=readScopedTickets(ctx,tx,hq1,q[0],q[1],q[2]);if e!=nil||len(good)!=1{t.Fatalf("correct branch: %v %v",good,e)}
   bad,e:=readScopedTickets(ctx,tx,hq2,q[0],q[1],q[2]);if e!=nil||len(bad)!=0{t.Fatalf("cross-branch exposure: %v %v",bad,e)}
  }
- exec("DELETE FROM role_permissions WHERE role_id=(SELECT id FROM roles WHERE name='ticket_staff') AND permission_id=(SELECT id FROM permissions WHERE code='ticket_issue')")
+ exec("DELETE FROM role_permissions WHERE role_id=(SELECT id FROM roles WHERE name='ticket_staff') AND permission_id=(SELECT id FROM permissions WHERE code='ticket_admit')")
  if err=authorizeTicketBranch(ctx,tx,staff,hq1,false,false);err!=nil{t.Fatal("view-only: ",err)}
  if err=authorizeTicketBranch(ctx,tx,staff,hq1,true,false);!errors.Is(err,ErrBranchAccess){t.Fatalf("view-only issue allowed: %v",err)}
  exec("DELETE FROM staff_branch_assignments WHERE user_id=? AND branch_id=?",staff,hq1)

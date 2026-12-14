@@ -11,7 +11,7 @@ import (
 // Legacy vouchers without rows remain valid across the entire chain.
 const scopeColumns = ", CASE WHEN EXISTS(SELECT 1 FROM voucher_branches vb WHERE vb.voucher_id=v.id) THEN 'SELECTED' ELSE 'ALL' END AS branch_scope, coalesce((SELECT string_agg(c.code || ' – ' || c.name, ', ' ORDER BY c.code) FROM voucher_branches vb JOIN cinema_branches c ON c.id=vb.branch_id WHERE vb.voucher_id=v.id),'') AS branch_names"
 const publicScope = " AND (NOT EXISTS(SELECT 1 FROM voucher_branches vb WHERE vb.voucher_id=v.id) OR EXISTS(SELECT 1 FROM voucher_branches vb JOIN cinema_branches c ON c.id=vb.branch_id WHERE vb.voucher_id=v.id AND c.status='ACTIVE'))"
-const managerScope = " AND EXISTS(SELECT 1 FROM voucher_branches vb WHERE vb.voucher_id=v.id) AND NOT EXISTS(SELECT 1 FROM voucher_branches vb WHERE vb.voucher_id=v.id AND NOT EXISTS(SELECT 1 FROM staff_branch_assignments a WHERE a.branch_id=vb.branch_id AND a.user_id=?))"
+const managerScope = " AND EXISTS(SELECT 1 FROM voucher_branches vb WHERE vb.voucher_id=v.id) AND NOT EXISTS(SELECT 1 FROM voucher_branches vb WHERE vb.voucher_id=v.id AND NOT EXISTS(SELECT 1 FROM cinema_staff_scope a WHERE a.branch_id=vb.branch_id AND a.user_id=?))"
 
 type voucherBranch struct {
  ID string `json:"id"`
@@ -46,7 +46,7 @@ func validateScopeAccess(ctx context.Context,tx bun.Tx,a actor,v voucher)error{
  if len(ids)!=len(v.BranchIDs){return fail(400,"Chi nhánh không tồn tại")}
  if a.Role!="admin"{
   var count int
-  if err:=tx.NewRaw("SELECT count(*) FROM staff_branch_assignments WHERE user_id=? AND branch_id IN (?)",a.ID,bun.In(ids)).Scan(ctx,&count);err!=nil{return err}
+  if err:=tx.NewRaw("SELECT count(*) FROM cinema_staff_scope WHERE user_id=? AND branch_id IN (?)",a.ID,bun.In(ids)).Scan(ctx,&count);err!=nil{return err}
   if count!=len(ids){return fail(403,"Không được quản lý voucher tại chi nhánh này")}
  }
  return nil
@@ -56,7 +56,7 @@ func (s *server) adminBranches(_ http.ResponseWriter,r *http.Request,a actor)(an
  rows:=[]voucherBranch{}
  q:="SELECT id,code,name,status FROM cinema_branches"
  var args []any
- if a.Role!="admin"{q+=" WHERE id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?)";args=append(args,a.ID)}
+ if a.Role!="admin"{q+=" WHERE id IN (SELECT branch_id FROM cinema_staff_scope WHERE user_id=?)";args=append(args,a.ID)}
  err:=s.db.NewRaw(q+" ORDER BY code",args...).Scan(r.Context(),&rows)
  return map[string]any{"branches":rows,"allow_all":a.Role=="admin"},err
 }

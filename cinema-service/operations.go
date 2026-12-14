@@ -23,7 +23,7 @@ func authorizeOperation(ctx context.Context, tx bun.Tx, b branchRecord, a worksp
 	if !write {
 		return nil
 	}
-	perm := "seat_manage"
+	perm := "room_manage"
 	if schedule {
 		perm = "showtime_manage"
 	}
@@ -57,12 +57,20 @@ func (s *server) registerOperations(mux *http.ServeMux) {
 		access := ""
 		if method != "GET" {
 			access = "operate_rooms"
+			if strings.HasPrefix(path, "seats") {
+				access = "operate_seats"
+			}
 			if schedule {
 				access = "operate_showtimes"
 			}
 		}
 		next := s.workspace(access, func(ctx context.Context, tx bun.Tx, b branchRecord, a workspaceAccess, w http.ResponseWriter, r *http.Request) (any, error) {
 			if method == "GET" {
+				if strings.HasPrefix(path, "seats") {
+					a.ManageRooms = a.ManageSeats
+				} else if !schedule {
+					a.ManageRooms = a.ViewRooms
+				}
 				if err := authorizeOperation(ctx, tx, b, a, schedule, false); err != nil {
 					return nil, err
 				}

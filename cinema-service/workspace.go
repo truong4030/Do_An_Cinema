@@ -15,6 +15,9 @@ type workspaceAccess struct {
  Role string `json:"-"`
  UserID string `json:"-" bun:"-"`
  ManageInventory bool `json:"manage_inventory"`
+ ViewRooms bool `json:"view_rooms"`
+ ManageSeats bool `json:"manage_seats"`
+ Setup bool `json:"setup"`
  ManageRooms bool `json:"manage_rooms"`
  ManageShowtimes bool `json:"manage_showtimes"`
 }
@@ -63,23 +66,22 @@ type workspaceData struct {
 func loadAccess(ctx context.Context,tx bun.Tx,userID string)(workspaceAccess,error){
  var a workspaceAccess
  err:=tx.NewRaw(`SELECT r.name AS role,
- EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='seat_manage') AS manage_rooms,
- EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='showtime_manage') AS manage_showtimes,
- EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='concession_manage') AS manage_inventory
+ cinema_can(u.id,'room_manage') AS manage_rooms,cinema_can(u.id,'room_view') AS view_rooms,
+ cinema_can(u.id,'seat_manage') AS manage_seats,cinema_can(u.id,'branch_setup') AS setup,
+ cinema_can(u.id,'showtime_manage') AS manage_showtimes,
+ (cinema_can(u.id,'stock_manage') OR cinema_can(u.id,'stock_price') OR cinema_can(u.id,'stock_history')) AS manage_inventory
  FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'`,userID).Scan(ctx,&a)
  if errors.Is(err,sql.ErrNoRows){return a,fail(403,"Tài khoản không hoạt động")}
  if err!=nil{return a,err}
  a.UserID=userID
- if a.Role=="admin"{a.ManageRooms=true;a.ManageShowtimes=true;a.ManageInventory=true;return a,nil}
- if a.Role=="ticket_staff"{a.ManageRooms=false;a.ManageShowtimes=false}
- if (a.Role!="manager_staff"&&a.Role!="ticket_staff")||(!a.ManageRooms&&!a.ManageShowtimes&&!a.ManageInventory){return a,fail(403,"Bạn chưa có quyền quản lý phòng, lịch chiếu hoặc bỏng nước")}
+ if a.Role!="admin"&&(a.Role!="manager_staff"||(!a.ViewRooms&&!a.ManageInventory&&!a.Setup)){return a,fail(403,"Không có quyền quản lý chi nhánh")}
  return a,nil
 }
 func requireMember(ctx context.Context,tx bun.Tx,userID,branchID string,a workspaceAccess)error{
  // Require actual branch assignment for every non-admin workspace.
  if a.Role=="admin"{return nil}
  var yes bool
- if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM staff_branch_assignments WHERE user_id=? AND branch_id=?)",userID,branchID).Scan(ctx,&yes);err!=nil{return err}
+ if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_staff_scope WHERE user_id=? AND branch_id=?)",userID,branchID).Scan(ctx,&yes);err!=nil{return err}
  if !yes{return fail(403,"Bạn không được phân công tại chi nhánh này")}
  return nil
 }
@@ -90,9 +92,9 @@ func(s *server)workspaces(_ http.ResponseWriter,r *http.Request)(any,error){
   a,err:=loadAccess(ctx,tx,userID);if err!=nil{return err}
   rows:=[]branchRecord{}
   if a.Role=="admin"{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches ORDER BY code").Scan(ctx,&rows)
-  }else{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches WHERE id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?) ORDER BY code",userID).Scan(ctx,&rows)}
+  }else{err=tx.NewRaw("SELECT "+branchColumns+" FROM cinema_branches WHERE id IN (SELECT branch_id FROM cinema_staff_scope WHERE user_id=?) ORDER BY code",userID).Scan(ctx,&rows)}
   if err!=nil{return err}
-  for _,b:=range rows{result=append(result,workspaceBranch{branchRecord:b,workspaceAccess:a})}
+  for _,b:=range rows{if b.Status=="DRAFT"&&a.Role!="admin"&&!a.Setup{continue};result=append(result,workspaceBranch{branchRecord:b,workspaceAccess:a})}
   return nil
  });return result,err
 }
@@ -112,9 +114,13 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
    if err:=tx.NewRaw(q,id).Scan(ctx,&b);err!=nil{return err}
    a,err:=loadAccess(ctx,tx,userID);if err!=nil{return err}
    if err:=requireMember(ctx,tx,userID,id,a);err!=nil{return err}
+   if b.Status=="DRAFT"&&!a.Setup&&(a.Role!="admin"||writeAccess!=""&&writeAccess!="activate"){return fail(403,"Chưa có quyền thiết lập rạp nháp")}
    if writeAccess!=""{
     operational:=writeAccess=="live_rooms"||writeAccess=="live_showtimes"
-    if writeAccess=="operate_rooms"||writeAccess=="operate_showtimes"{
+    if writeAccess=="operate_seats"{
+     if !a.ManageSeats||b.Status!="ACTIVE"{return fail(403,"Không được quản lý ghế tại rạp này")}
+     if _,err:=tx.ExecContext(ctx,"SELECT cinema_begin_operations(?,?,?)",b.ID,a.UserID,"seat_manage");err!=nil{return err}
+    }else if writeAccess=="operate_rooms"||writeAccess=="operate_showtimes"{
      if err:=authorizeOperation(ctx,tx,b,a,writeAccess=="operate_showtimes",true);err!=nil{return err}
     }else if writeAccess=="activate"{
      if a.Role!="admin"{return fail(403,"Chỉ Admin được kích hoạt")}
@@ -123,12 +129,19 @@ func(s *server)workspace(writeAccess string,h workspaceHandler)handler{
      var promoted bool
      if err:=tx.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branch_promotions WHERE branch_id=? AND completed_at IS NOT NULL)",id).Scan(ctx,&promoted);err!=nil{return err}
      if !promoted{return fail(409,"Cần chuyển dữ liệu vận hành trước")}
-    }else if id==legacyID||(b.Status!="DRAFT"&&writeAccess!="inventory"){return fail(409,"Chỉ thiết lập cấu hình tại chi nhánh đang chuẩn bị")}
-    if (writeAccess=="live_rooms"&&!a.ManageRooms)||(writeAccess=="live_showtimes"&&!a.ManageShowtimes){return fail(403,"Không có quyền quản lý vận hành")}
-    if (writeAccess=="rooms"&&!a.ManageRooms)||(writeAccess=="showtimes"&&!a.ManageShowtimes)||(writeAccess=="inventory"&&!a.ManageInventory)||(writeAccess=="prepare"&&a.Role!="admin"){return fail(403,"Không có quyền thực hiện chức năng này")}
+    }else if (id==legacyID||b.Status!="DRAFT")&&writeAccess!="inventory"{return fail(409,"Chỉ thiết lập cấu hình tại chi nhánh đang chuẩn bị")}
+    if (writeAccess=="live_rooms"&&!a.ManageSeats)||(writeAccess=="live_showtimes"&&!a.ManageShowtimes){return fail(403,"Không có quyền quản lý vận hành")}
+    if writeAccess=="rooms"&&r.Method=="PATCH"&&!a.ManageSeats{return fail(403,"Chưa có quyền quản lý ghế")}
+    if (writeAccess=="rooms"&&r.Method!="PATCH"&&!a.ManageRooms)||(writeAccess=="showtimes"&&!a.ManageShowtimes)||(writeAccess=="inventory"&&!a.ManageInventory)||(writeAccess=="prepare"&&a.Role!="admin"){return fail(403,"Không có quyền thực hiện chức năng này")}
     if writeAccess=="rooms"||writeAccess=="showtimes"{if err:=requireUnsealed(ctx,tx,id);err!=nil{return err}}
    }
-   result,err=h(ctx,tx,b,a,w,r);return err
+   result,err=h(ctx,tx,b,a,w,r)
+   if d,ok:=result.(workspaceData);ok{
+    if !a.ViewRooms||b.Status=="DRAFT"&&!a.Setup{d.Rooms=[]existingRoom{};d.Plans=[]roomPlan{}}
+    if !a.ManageShowtimes||b.Status=="DRAFT"&&!a.Setup{d.Showtimes=[]draftShowtime{};d.Movies=[]draftMovie{}}
+    result=d
+   }
+   return err
   });return result,err
  }
 }
@@ -180,7 +193,7 @@ func createSetupRoom(ctx context.Context,tx bun.Tx,b branchRecord,_ workspaceAcc
  return existingRoom{ID:id,RoomNumber:p.RoomNumber,RoomType:p.RoomType,Capacity:p.Capacity,ActualSeats:count,Status:"READY"},nil
 }
 func workspaceSeats(ctx context.Context,tx bun.Tx,b branchRecord,a workspaceAccess,_ http.ResponseWriter,r *http.Request)(any,error){
- if b.Status=="ACTIVE"&&!a.ManageRooms{return nil,fail(403,"Không có quyền quản lý ghế")}
+ if !a.ManageSeats||b.Status=="DRAFT"&&!a.Setup{return nil,fail(403,"Không có quyền quản lý ghế")}
  id:=r.PathValue("room");if !validID(id){return nil,fail(400,"Mã phòng không hợp lệ")}
  var exists bool
  var err error

@@ -1,7 +1,9 @@
+import {has} from '../../../services/permissionService'
 import { FiCreditCard, FiFilm, FiShoppingBag, FiTag } from 'react-icons/fi'
 import { formatCurrency as money } from '../../../utils/formatters'
 import { chartPeriods, groupPeriod, number } from './reportUtils'
 import { BranchComparison, Breakdown, Trend } from './RevenueCharts'
+import {Export} from './ReportTable'
 import ReportData from './ReportData'
 
 function Stats({ total, previous }) {
@@ -12,7 +14,7 @@ function Stats({ total, previous }) {
     ['avg_ticket_price', 'Giá vé trung bình', FiTag, money],
   ]
   return <div className="report-kpis">
-    {metrics.map(([field, label, Icon, format], index) => {
+    {metrics.filter(([key])=>total[key]!=null).map(([field, label, Icon, format], index) => {
       const before = previous?.[field]
       const change = before ? ((total[field] - before) / before) * 100 : null
       const delta = change === null ? (total[field] ? 'Kỳ trước chưa phát sinh' : 'Cả hai kỳ đều bằng 0') :
@@ -34,21 +36,22 @@ export default function Overview({ scope, choose, previous }) {
   const requests = {
     total: ['total'],
     time: ['time', { group_by: groupPeriod(scope), limit: 1000 }],
-    branches: ['by-branch', { limit: 1000 }],
+    ...(has('report_compare')&&{branches:['by-branch',{limit:1000}]}),
   }
   if (previous) {
     requests.previous = ['total', {}, previous]
-    requests.movies = ['by-movie', { limit: 5 }]
+    if(has('report_movie')) requests.movies = ['by-movie', { limit: 5 }]
   }
   return <ReportData scope={scope} requests={requests}>
     {({ total, time, branches, previous: before, movies }) => <>
+      <Export scope={scope} report="total" title="Xuất tổng quan Excel"/>
       <Stats total={total} previous={before} />
-      <div className="report-split">
+      <div className={has('report_ticket')&&has('report_food')?'report-split':''}>
         <Trend series={chartPeriods(time, scope)} />
-        <Breakdown total={total} />
+        {has('report_ticket')&&has('report_food')&&<Breakdown total={total} />}
       </div>
       <div className={movies ? 'report-split' : ''}>
-        <BranchComparison rows={branches} choose={choose} selected={scope.branchId} />
+        {branches&&<BranchComparison rows={branches} choose={choose} selected={scope.branchId} />}
         {movies && <section className="report-box">
           <h3>5 phim có doanh thu cao nhất</h3>
           {!movies.length && <p className="mt-5 text-sm text-slate-500">Chưa có phim bán vé trong kỳ.</p>}

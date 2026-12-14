@@ -1,3 +1,4 @@
+import AccessGate from './AccessGate'
 import BranchWorkspacePage from '../pages/admin/BranchWorkspacePage'
 import CinemaBranchesPage from '../pages/admin/CinemaBranchesPage'
 import CinemasPage from '../pages/client/CinemasPage'
@@ -67,57 +68,6 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
     return token ? children : <Navigate to="/login" replace />
   }
 
-  const AdminRoute = ({ children, permission }) => {
-    if (!adminToken) {
-      return <Navigate to="/admin/login" replace />
-    }
-
-    const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}')
-    if (
-      adminUser.role !== 'admin' &&
-      adminUser.role !== 'manager_staff' &&
-      adminUser.role !== 'ticket_staff'
-    ) {
-      return <Navigate to="/admin/login" replace />
-    }
-
-    if (permission && adminUser.role !== 'admin' && !adminUser.permissions?.includes(permission)) {
-      return <Navigate to="/admin/dashboard" replace />
-    }
-    return children
-  }
-
-  const TicketStaffRoute = ({ children, permission }) => {
-    if (!adminToken) {
-      return <Navigate to="/admin/login" replace />
-    }
-
-    const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}')
-    const hasAllowedRole = adminUser.role === 'ticket_staff' || adminUser.role === 'admin' || (permission === 'ticket_view' && adminUser.role === 'manager_staff')
-    const hasPermission = adminUser.role === 'admin' || adminUser.permissions?.includes(permission)
-    if (!hasAllowedRole || !hasPermission) {
-      return <Navigate to={adminUser.role === 'ticket_staff' ? '/' : '/admin/dashboard'} replace />
-    }
-
-    return children
-  }
-
-  const ManagerRoute = ({ children }) => {
-    if (!adminToken) {
-      return <Navigate to="/admin/login" replace />
-    }
-
-    const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}')
-    if (adminUser.role !== 'admin' && adminUser.role !== 'manager_staff') {
-      if (adminUser.role === 'ticket_staff') {
-        return <Navigate to="/admin/box-office" replace />
-      }
-      return <Navigate to="/admin/login" replace />
-    }
-
-    return children
-  }
-
   return (
     <Routes>
       {/* Public Routes */}
@@ -149,12 +99,12 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route path="/vouchers" element={<VouchersPage />} />
       <Route path="/my-vouchers" element={<ProtectedRoute><VouchersPage wallet /></ProtectedRoute>} />
       <Route path="/booking/:bookingId/checkout" element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
-      <Route path="/admin/branch-workspace" element={<AdminRoute><BranchWorkspacePage /></AdminRoute>} />
-      <Route path="/admin/branch-workspace/:branchId" element={<AdminRoute><BranchWorkspacePage /></AdminRoute>} />
-      <Route path="/admin/cinemas" element={<AdminRoute>{JSON.parse(localStorage.getItem('adminUser')||'{}').role==='admin'?<CinemaBranchesPage/>:<Navigate to="/admin/dashboard" replace/>}</AdminRoute>} />
-      <Route path="/admin/concessions" element={<ManagerRoute><ConcessionManagementPage /></ManagerRoute>} />
-      <Route path="/admin/concession-orders" element={<AdminRoute permission="concession_fulfill"><ConcessionOrdersPage /></AdminRoute>} />
-      <Route path="/admin/vouchers" element={<ManagerRoute><VoucherManagementPage /></ManagerRoute>} />
+      <Route path="/admin/branch-workspace" element={<AccessGate><BranchWorkspacePage /></AccessGate>} />
+      <Route path="/admin/branch-workspace/:branchId" element={<AccessGate><BranchWorkspacePage /></AccessGate>} />
+      <Route path="/admin/cinemas" element={<AccessGate><CinemaBranchesPage/></AccessGate>} />
+      <Route path="/admin/concessions" element={<AccessGate><ConcessionManagementPage /></AccessGate>} />
+      <Route path="/admin/concession-orders" element={<AccessGate><ConcessionOrdersPage /></AccessGate>} />
+      <Route path="/admin/vouchers" element={<AccessGate><VoucherManagementPage /></AccessGate>} />
       <Route
         path="/profile"
         element={
@@ -190,9 +140,9 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/dashboard"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <DashboardPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -200,33 +150,33 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/movies"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <AdminMoviesPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/movies/new"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <MovieFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/movies/:id"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <MovieDetailPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/movies/:id/edit"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <MovieFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -234,17 +184,17 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/news"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <AdminNewsPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/news/:id/edit"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <NewsFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -252,25 +202,25 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/rooms"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <RoomsPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/rooms/new"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <RoomFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/rooms/:id/edit"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <RoomFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -278,25 +228,25 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/seats"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <SeatsPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/seats/new"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <SeatFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/seats/:id/edit"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <SeatFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -304,25 +254,25 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/showtimes"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <ShowtimesPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/showtimes/new"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <ShowtimeFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/showtimes/:id/edit"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <ShowtimeFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -330,9 +280,9 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/revenue"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <RevenueStatsPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -340,33 +290,33 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/staff"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <StaffPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/staff/new"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <StaffFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/staff/:id"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <StaffPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/staff/:id/edit"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <StaffFormPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 
@@ -374,36 +324,36 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/permissions"
         element={
-          <AdminRoute>
+          <AccessGate>
             <PermissionManagementPage />
-          </AdminRoute>
+          </AccessGate>
         }
       />
 
       <Route
         path="/admin/box-office"
         element={
-          <TicketStaffRoute permission="ticket_issue">
+          <AccessGate>
             <BoxOfficePage />
-          </TicketStaffRoute>
+          </AccessGate>
         }
       />
 
       <Route
         path="/admin/box-office/payment/:bookingId"
         element={
-          <TicketStaffRoute permission="ticket_issue">
+          <AccessGate>
             <BoxOfficePaymentPage />
-          </TicketStaffRoute>
+          </AccessGate>
         }
       />
 
       <Route
         path="/admin/ticket-search"
         element={
-          <TicketStaffRoute permission="ticket_view">
+          <AccessGate>
             <TicketSearchPage />
-          </TicketStaffRoute>
+          </AccessGate>
         }
       />
 
@@ -411,17 +361,17 @@ const AppRouter = ({ token, setToken, adminToken, setAdminToken }) => {
       <Route
         path="/admin/chatbot-documents"
         element={
-          <AdminRoute>
+          <AccessGate>
             <ChatbotDocumentsPage />
-          </AdminRoute>
+          </AccessGate>
         }
       />
       <Route
         path="/admin/chatbot-catalog"
         element={
-          <ManagerRoute>
+          <AccessGate>
             <ChatbotCatalogPage />
-          </ManagerRoute>
+          </AccessGate>
         }
       />
 

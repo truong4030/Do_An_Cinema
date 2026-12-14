@@ -11,7 +11,7 @@ import (
 
 type posActor struct {
  Role string
- CanIssue bool
+ CanSell bool
  CanPay bool
 }
 
@@ -20,19 +20,18 @@ type posActor struct {
 func loadPOSActor(ctx context.Context,db bun.IDB,uid string)(posActor,error){
  var a posActor
  err:=db.NewRaw(`SELECT r.name AS role,
- EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='ticket_issue') AS can_issue,
+ EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='pos_sell') AS can_sell,
  EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code='payment_process') AS can_pay
  FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND upper(u.status)='ACTIVE'`,uid).Scan(ctx,&a)
  if errors.Is(err,sql.ErrNoRows){return a,fail(403,"Tài khoản không hoạt động")}
  if err!=nil{return a,err}
- if a.Role=="admin"{return a,nil}
- if (a.Role!="ticket_staff"&&a.Role!="manager_staff")||!a.CanIssue||!a.CanPay{return a,fail(403,"Cần quyền bán vé và xử lý thanh toán tại quầy")}
+ if (a.Role!="admin"&&a.Role!="ticket_staff"&&a.Role!="manager_staff")||!a.CanSell||!a.CanPay{return a,fail(403,"Cần quyền bán vé và xử lý thanh toán tại quầy")}
  return a,nil
 }
 func requirePOSBranch(ctx context.Context,db bun.IDB,uid,branch string,a posActor)error{
  var allowed bool
  if a.Role!="admin"{
-  if err:=db.NewRaw("SELECT EXISTS(SELECT 1 FROM staff_branch_assignments WHERE user_id=? AND branch_id=?)",uid,branch).Scan(ctx,&allowed);err!=nil{return err}
+  if err:=db.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_staff_scope WHERE user_id=? AND branch_id=?)",uid,branch).Scan(ctx,&allowed);err!=nil{return err}
   if !allowed{return fail(403,"Bạn không được phân công tại chi nhánh này")}
  }
  if err:=db.NewRaw("SELECT EXISTS(SELECT 1 FROM cinema_branches WHERE id=? AND status='ACTIVE')",branch).Scan(ctx,&allowed);err!=nil{return err}
@@ -46,7 +45,7 @@ func(s *server)posBranches(_ http.ResponseWriter,r *http.Request)(any,error){
   a,err:=loadPOSActor(ctx,tx,uid);if err!=nil{return err}
   q:="SELECT "+branchColumns+" FROM cinema_branches WHERE status='ACTIVE'"
   args:=[]any{}
-  if a.Role!="admin"{q+=" AND id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id=?)";args=append(args,uid)}
+  if a.Role!="admin"{q+=" AND id IN (SELECT branch_id FROM cinema_staff_scope WHERE user_id=?)";args=append(args,uid)}
   return tx.NewRaw(q+" ORDER BY code",args...).Scan(ctx,&rows)
  })
  return rows,err

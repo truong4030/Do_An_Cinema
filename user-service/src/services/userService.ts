@@ -157,10 +157,10 @@ export class UserService {
     }
 
     const roleWhereClause: any = {
-      name: { [Op.ne]: 'customer' }
+      name: { [Op.in]: ['admin','ticket_staff','manager_staff'] }
     };
 
-    if (role) {
+    if (role && ['admin','ticket_staff','manager_staff'].includes(role)) {
       roleWhereClause.name = role;
     }
 
@@ -225,7 +225,8 @@ export class UserService {
     }
 
     const userData = user.toJSON();
-    if (userData.role_id === 'admin') {
+    const adminRole = await this.models.Role.findOne({where:{name:'admin'}})
+    if (!adminRole || userData.role_id === adminRole.toJSON().id) {
       throw new Error('Cannot delete admin accounts');
     }
 

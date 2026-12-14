@@ -10,7 +10,9 @@ import (
 	"movie-service/middleware"
 
 	"github.com/gin-gonic/gin"
+	"github.com/samber/do"
 	"github.com/sirupsen/logrus"
+	"github.com/uptrace/bun"
 	"github.com/urfave/cli/v2"
 )
 
@@ -65,17 +67,22 @@ func startRouteV1(group *gin.RouterGroup) {
 		panic(err)
 	}
 
+	db, err := do.Invoke[*bun.DB](i)
+	if err != nil {
+		panic(err)
+	}
+	editMovies := middleware.RequireCinemaPermission(db, "movie_manage")
 	// Movie endpoints
 	movies := group.Group("/movies")
 	{
 		movies.GET("", movieApi.GetMovies)
-		movies.POST("", movieApi.CreateMovie)
+		movies.POST("", editMovies, movieApi.CreateMovie)
 		movies.GET("/stats", movieApi.GetMovieStats)
 		movies.GET("/genres", movieApi.GetGenres)
 		movies.GET("/:id", movieApi.GetMovieById)
-		movies.PUT("/:id", movieApi.UpdateMovie)
-		movies.DELETE("/:id", movieApi.DeleteMovie)
-		movies.PATCH("/:id/status", movieApi.UpdateMovieStatus)
+		movies.PUT("/:id", editMovies, movieApi.UpdateMovie)
+		movies.DELETE("/:id", editMovies, movieApi.DeleteMovie)
+		movies.PATCH("/:id/status", editMovies, movieApi.UpdateMovieStatus)
 	}
 
 	// Room endpoints
@@ -120,8 +127,8 @@ func startRouteV1(group *gin.RouterGroup) {
 		news.GET("/summaries/:id", newsApi.GetNewsSummaryByID)
 
 		// Admin news endpoints
-		// TODO: Add middleware for admin/manager_staff authentication
-		newsAdmin := news.Group("/admin")
+
+		newsAdmin := news.Group("/admin", middleware.RequireCinemaPermission(db, "news_manage"))
 		{
 			newsAdmin.GET("/summaries", newsApi.GetAllNewsSummaries)
 			newsAdmin.PUT("/summaries/:id", newsApi.UpdateNewsSummary)

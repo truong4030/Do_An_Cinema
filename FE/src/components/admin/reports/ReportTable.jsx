@@ -1,3 +1,5 @@
+import {getReport} from '../../../services/analyticsService'
+import {has} from '../../../services/permissionService'
 import { useState } from 'react'
 import { FiChevronLeft, FiChevronRight } from 'react-icons/fi'
 import { formatCurrency as money } from '../../../utils/formatters'
@@ -22,6 +24,7 @@ export const showColumns = [
 ]
 
 export function Table({ label, columns, rows, rowKey }) {
+  columns=columns.filter(([name])=>name==='Bỏng nước'?has('report_food'):!['Vé','Giảm giá','Vé sau giảm','Giá vé TB'].includes(name)||has('report_ticket'))
   if (!rows.length) return <p className="py-8 text-sm text-center text-slate-500">Chưa có dữ liệu phù hợp.</p>
   return <div className="mt-4 overflow-x-auto rounded-lg border border-slate-100" tabIndex={0}>
     <table aria-label={label}>
@@ -40,9 +43,12 @@ const size = 20
 // Fetch one extra row to detect the next page without a separate count query.
 export default function ReportTable({ scope, report, params, title, note, columns, rowKey }) {
   const [page, setPage] = useState(0)
+  if((['by-product','inventory'].includes(report)&&!has('report_food')) ||
+      (report==='by-voucher'&&!has('report_ticket')) || (report==='occupancy'&&!has('report_movie')))return null
   const query = { ...params, limit: size + 1, offset: page * size }
   return <section className="report-box">
-    <h3>{title}</h3>
+    <div className="flex flex-wrap gap-2 items-center justify-between"><h3>{title}</h3>
+    <Export scope={scope} report={report} params={{...params,limit:size,offset:page*size}} title="Xuất Excel trang này"/></div>
     {note && <p className="mt-1 text-sm text-slate-500">{note}</p>}
     <ReportData scope={scope} requests={{ rows: [report, query] }}>
       {({ rows }) => <>
@@ -57,4 +63,17 @@ export default function ReportTable({ scope, report, params, title, note, column
       </>}
     </ReportData>
   </section>
+}
+
+export function Export({scope,report,params,title}){
+  const [state,setState]=useState('')
+  if(!has('report_export'))return null
+  const download=async()=>{
+    setState('busy')
+    try{await getReport(scope,report,{...params,format:'xlsx'});setState('')}
+    catch{setState('error')}
+  }
+  return <div><button className="text-sm text-blue-700 font-semibold border border-blue-200 rounded-lg px-3 py-2" type="button" disabled={state==='busy'} onClick={download}>
+    {state==='busy'?'Đang xuất…':title}</button>
+    {state==='error'&&<p role="alert" className="text-sm text-red-700">Không thể xuất. Hãy kiểm tra quyền và tải lại báo cáo.</p>}</div>
 }

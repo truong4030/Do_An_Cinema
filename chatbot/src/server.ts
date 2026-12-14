@@ -3,7 +3,8 @@ import dotenv from 'dotenv'
 import express, { type Express } from 'express'
 import fileUpload from 'express-fileupload'
 import { createAppContainer } from './container/container'
-import { corsMiddleware, requireManager } from './middleware'
+import { requireAccess } from './access'
+import { corsMiddleware } from './middleware'
 import { logger } from './utils'
 
 dotenv.config()
@@ -29,17 +30,19 @@ async function startServer() {
 
         const { chatHandler, documentHandler, catalogHandler } = container
 
+        app.use(['/api/v1/chatbot/document','/document'],requireAccess('chatbot_documents'))
+        app.use('/api/v1/chatbot/catalog',requireAccess('chatbot_catalog'))
         app.post('/api/v1/chatbot/message', (req, res) => chatHandler.sendMessage(req, res))
-        app.get('/api/v1/chatbot/catalog', requireManager, (req, res) =>
+        app.get('/api/v1/chatbot/catalog', (req, res) =>
             catalogHandler.listItems(req, res),
         )
-        app.post('/api/v1/chatbot/catalog', requireManager, (req, res) =>
+        app.post('/api/v1/chatbot/catalog', (req, res) =>
             catalogHandler.createItem(req, res),
         )
-        app.put('/api/v1/chatbot/catalog/:id', requireManager, (req, res) =>
+        app.put('/api/v1/chatbot/catalog/:id', (req, res) =>
             catalogHandler.updateItem(req, res),
         )
-        app.delete('/api/v1/chatbot/catalog/:id', requireManager, (req, res) =>
+        app.delete('/api/v1/chatbot/catalog/:id', (req, res) =>
             catalogHandler.deleteItem(req, res),
         )
         app.post('/api/v1/chatbot/document/upload', (req, res) =>

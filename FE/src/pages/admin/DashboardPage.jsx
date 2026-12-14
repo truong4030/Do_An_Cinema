@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import AdminLayout from '../../components/admin/AdminLayout'
+import { currentStaff,has,roleNames } from '../../services/permissionService'
 import { Link } from 'react-router-dom'
 import { FiArrowRight } from 'react-icons/fi'
 import { movieService } from '../../services/movieApi'
@@ -34,6 +36,12 @@ function Catalogue() {
 }
 
 export default function DashboardPage() {
+  const staff=currentStaff()
+  if(!has('report_view')) return <AdminLayout><section className="bg-white border p-6 rounded-xl space-y-4">
+    <h1 className="text-xl font-bold">Xin chào, {staff.name}</h1>
+    <p>{roleNames[staff.role]} · {staff.branches.map(b=>b.code+' – '+b.name).join(', ')}</p>
+    <p>Chọn chức năng trên thanh điều hướng để bắt đầu.</p>
+  </section></AdminLayout>
   const { previous, ...period } = dashboardPeriod()
   return <ReportFrame title="Tổng quan kinh doanh"
     subtitle={`7 ngày gần nhất · ${dayLabel(period.startDate)} – ${dayLabel(period.endDate)}`}>

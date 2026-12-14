@@ -48,14 +48,14 @@ export async function reportBranches(db: PoolClient, userId: string, branchId?: 
         FROM users u
         JOIN roles r ON r.id = u.role_id
         CROSS JOIN cinema_branches c
-        WHERE u.id = $1 AND upper(u.status) = 'ACTIVE' AND c.status = 'ACTIVE'
+        WHERE u.id = $1 AND cinema_can(u.id,'report_view') AND upper(u.status) = 'ACTIVE' AND c.status = 'ACTIVE'
           AND ($2::text IS NULL OR c.id = $2)
           AND (r.name = 'admin' OR (
               r.name = 'manager_staff'
               AND EXISTS (SELECT 1 FROM role_permissions rp
                           JOIN permissions p ON p.id = rp.permission_id
                           WHERE rp.role_id = r.id AND p.code = 'report_view')
-              AND EXISTS (SELECT 1 FROM staff_branch_assignments a
+              AND EXISTS (SELECT 1 FROM cinema_staff_scope a
                           WHERE a.user_id = u.id AND a.branch_id = c.id)
           ))
         ORDER BY c.code, c.id`,

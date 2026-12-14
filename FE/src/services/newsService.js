@@ -12,7 +12,7 @@ const newsApi = axios.create({
 // Add request interceptor to include auth token if available
 newsApi.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token')
+    const token = localStorage.getItem(window.location.pathname.startsWith('/admin')?'adminToken':'token')
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }

@@ -29,7 +29,7 @@ func requireStaffBranch(ctx context.Context,db bun.IDB,a actor,id string)error{
  if a.Role=="admin"{return nil}
  if a.Role!="manager_staff"&&a.Role!="ticket_staff"{return fail(403,"Không có quyền tại chi nhánh")}
  var userID string
- err:=db.NewRaw("SELECT user_id FROM staff_branch_assignments WHERE user_id=? AND branch_id=? FOR SHARE",a.ID,id).Scan(ctx,&userID)
+ err:=db.NewRaw("SELECT user_id FROM cinema_staff_scope WHERE user_id=? AND branch_id=? FOR SHARE",a.ID,id).Scan(ctx,&userID)
  if errors.Is(err,sql.ErrNoRows){return fail(403,"Bạn không được phân công tại chi nhánh này")}
  return err
 }
@@ -80,6 +80,6 @@ func(s *server)bookingCatalog(_ http.ResponseWriter,r *http.Request,a actor)(any
  b,err:=loadBooking(ctx,s.db,r.PathValue("id"),false);if err!=nil{return nil,err}
  if b.UserID!=a.ID{return nil,fail(403,"Đơn hàng không thuộc tài khoản")}
  if err=activeBranch(ctx,s.db,b.BranchID);err!=nil{return nil,err}
- if b.BookingType=="OFFLINE"{if err=requireStaffBranch(ctx,s.db,a,b.BranchID);err!=nil{return nil,err}}
+ if b.BookingType=="OFFLINE"{if !s.allowed(ctx,a,"concession_sell"){return nil,fail(403,"Thiếu quyền bán bỏng nước")};if err=requireStaffBranch(ctx,s.db,a,b.BranchID);err!=nil{return nil,err}}
  return branchCatalog(ctx,s.db,b.BranchID,true)
 }

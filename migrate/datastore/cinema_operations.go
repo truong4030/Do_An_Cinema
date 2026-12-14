@@ -32,14 +32,14 @@ const beginOperations = `CREATE OR REPLACE FUNCTION cinema_begin_operations(bid 
 RETURNS void LANGUAGE plpgsql AS $ops$
 BEGIN
  PERFORM 1 FROM cinema_branches WHERE id=bid AND status='ACTIVE' FOR UPDATE;
- IF NOT FOUND OR perm NOT IN ('seat_manage','showtime_manage') OR perm IS NULL OR NOT EXISTS (
+ IF NOT FOUND OR perm NOT IN ('room_manage','seat_manage','showtime_manage') OR perm IS NULL OR NOT EXISTS (
   SELECT 1 FROM users u JOIN roles r ON u.role_id=r.id WHERE u.id=actor AND upper(u.status)='ACTIVE'
   AND (r.name='admin' OR (r.name='manager_staff' AND
-     EXISTS(SELECT 1 FROM staff_branch_assignments WHERE user_id=actor AND branch_id=bid)
-     AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code=perm)))
+     EXISTS(SELECT 1 FROM staff_branch_assignments WHERE user_id=actor AND branch_id=bid)))
+     AND EXISTS(SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id AND p.code=perm)
  ) THEN RAISE EXCEPTION 'Operation not permitted' USING ERRCODE='42501'; END IF;
  PERFORM set_config('cinema.operations_branch',bid,true);
- PERFORM set_config('cinema.operations_permission',perm,true);
+ PERFORM set_config('cinema.operations_permission',CASE WHEN perm='room_manage' THEN 'seat_manage' ELSE perm END,true);
 END; $ops$`
 
 // Part of the same BEFORE trigger used by activation. Without a validated
