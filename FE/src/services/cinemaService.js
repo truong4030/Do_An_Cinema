@@ -7,6 +7,8 @@ const pos=id=>base+'/pos/'+encodeURIComponent(id)
 const posShowtime=(id,showtime)=>pos(id)+'/showtimes/'+encodeURIComponent(showtime)
 const roomPath=(id,room)=>workspace(id)+'/rooms/'+encodeURIComponent(room)
 export const cinemaService={
+ ticketBranches:async signal=> (await apiClient.get(base+'/tickets/branches',{signal})).data.data,
+ ticketShowtimes:async(id,page,signal)=> (await apiClient.get(base+'/tickets/'+encodeURIComponent(id)+'/showtimes',{params:{page},signal})).data.data,
  posBranches:async signal=> (await apiClient.get(base+'/pos/branches',{signal})).data.data,
  posShowtimes:async(id,page,signal)=> (await apiClient.get(pos(id)+'/showtimes',{params:{page},signal})).data.data,
  posBookingDetail:async(id,showtime,signal)=> (await apiClient.get(posShowtime(id,showtime)+'/booking',{signal})).data.data,
