@@ -150,7 +150,7 @@ type ServiceInfo struct {
 
 func (p *Proxy) getTargetService(path string) (*ServiceInfo, string) {
 	switch {
- case path == "/api/v1/cinemas", path == "/api/v1/cinemas/showtimes", path == "/api/v1/admin/cinemas", strings.HasPrefix(path, "/api/v1/admin/cinemas/"):
+ case path == "/api/v1/cinemas", path == "/api/v1/cinemas/showtimes", strings.HasPrefix(path, "/api/v1/cinemas/showtimes/"), path == "/api/v1/admin/cinemas", strings.HasPrefix(path, "/api/v1/admin/cinemas/"):
   return &ServiceInfo{Name:"cinema-service",Endpoint:p.config.Services.CinemaService},path
 	case strings.HasPrefix(path, "/api/v1/auth"):
 		return &ServiceInfo{
