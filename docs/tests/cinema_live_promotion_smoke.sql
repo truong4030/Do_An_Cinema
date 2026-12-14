@@ -96,9 +96,9 @@ BEGIN
  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS: promoted showtime frozen';
  END;
  BEGIN
-  UPDATE seats SET status='BLOCKED' WHERE id=sid;
-  RAISE EXCEPTION 'Promoted seat changed';
- EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS: promoted seat frozen';
+  UPDATE seats SET row_number='Z' WHERE id=sid;
+  RAISE EXCEPTION 'Promoted seat layout changed';
+ EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS: promoted seat layout protected';
  END;
  BEGIN
   DELETE FROM cinema_room_branches WHERE room_id=rid;
