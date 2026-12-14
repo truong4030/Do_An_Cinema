@@ -45,3 +45,6 @@ docker compose ps -a
 8. Confirm all branches except HQ001 remain DRAFT. No need to update tables manually.
 
 The test file cinema-service/pos_read_test.go includes anonymous/invalid UUID route checks and an opt-in rollback test for actual assignment membership, revocation, admin and DRAFT. The booking-service/internal/services/pos_scope_test.go tests selected branch comparison. These tests are supplied, not run in ChatGPT; full build and runtime validation remain on the local machine. More than one ACTIVE branch is not tested in this phase.
+
+## Phase 8B
+[Branch-scoped ticket lookup and printing](MULTI_BRANCH_TICKET_PRINTING.md).
