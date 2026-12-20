@@ -7,7 +7,6 @@ import (
  "errors"
  "fmt"
  "math"
- "os"
  "strings"
  "time"
 
@@ -60,10 +59,14 @@ type checkoutBooking struct {
  BranchID string
  BranchName string
  BranchCode string
+ HoldValid bool
+ ReviewRequired bool
 }
 func readCheckout(ctx context.Context,db bun.IDB,bookingID string,lock bool)(checkoutBooking,error){
  var bk checkoutBooking
- q:=`SELECT b.user_id,b.booking_type,b.status,b.checkout_status,b.total_amount,x.branch_id,c.name AS branch_name,c.code AS branch_code
+ q:=`SELECT b.user_id,b.booking_type,b.status,b.checkout_status,b.total_amount,x.branch_id,c.name AS branch_name,c.code AS branch_code,
+ b.created_at+interval '5 minutes'>now() AS hold_valid,
+ EXISTS(SELECT 1 FROM cinema_payment_reviews rev WHERE rev.booking_id=b.id AND rev.status='OPEN') AS review_required
  FROM bookings b JOIN cinema_booking_branches x ON x.booking_id=b.id JOIN cinema_branches c ON c.id=x.branch_id WHERE b.id=?`
  if lock{q+=" FOR UPDATE OF b"}
  err:=db.NewRaw(q,bookingID).Scan(ctx,&bk);return bk,err
@@ -90,6 +93,8 @@ func validAmount(amount,expected float64)bool{
 }
 func setBranch(p *entity.Payment,b checkoutBooking){
  p.BranchID=b.BranchID;p.BranchName=b.BranchName;p.BranchCode=b.BranchCode
+ p.ReviewRequired=b.ReviewRequired&&p.Status==entity.PaymentStatusPending
+ p.BankTransfer=transferInstructions(p,b)
  p.Payload=nil // provider payload is for internal reconciliation only
 }
 func assertPayable(ctx context.Context,tx bun.Tx,bookingID string)error{
@@ -163,9 +168,7 @@ func(b *paymentBiz)recordReview(ctx context.Context,reference,bookingID string,a
 func(b *paymentBiz)ProcessSePayWebhook(ctx context.Context,w *entity.SePayWebhook)error{
  if w==nil||w.Id<=0||!strings.EqualFold(strings.TrimSpace(w.TransferType),"in")||!validAmount(w.TransferAmount,w.TransferAmount){return ErrPaymentInvalid}
  // Do not settle incoming money against an unconfigured receiving account.
- account:=strings.TrimSpace(os.Getenv("SEPAY_RECEIVER_ACCOUNT"))
- if account==""{return ErrPaymentConfig}
- if strings.TrimSpace(w.AccountNumber)!=account{return ErrPaymentInvalid}
+ if err:=checkReceiver(w);err!=nil{return err}
  reference:=fmt.Sprintf("%d",w.Id)
  bookingRef:=b.extractUUIDNoHyphens(w.Content,w.Description)
  if bookingRef==""{return b.recordReview(ctx,reference,"",w.TransferAmount,"MISSING_BOOKING_REFERENCE")}

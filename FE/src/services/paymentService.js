@@ -43,13 +43,6 @@ export const paymentService = {
       throw error
     }
   },
-
-  generateQRCodeUrl: (bookingId, amount) => {
-    const acc = '8789617082005'
-    const bank = 'MBBANK'
-    const des = `QH-${bookingId}`
-    return `https://qr.sepay.vn/img?acc=${acc}&bank=${bank}&amount=${Math.round(amount)}&des=${des}`
-  },
 }
- 
+
 export default paymentService

@@ -103,6 +103,7 @@ func (h *handler) CreatePayment(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    payment,
@@ -128,6 +129,7 @@ func (h *handler) GetPaymentByBookingId(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    payment,
@@ -166,10 +168,12 @@ func (h *handler) SePayWebhook(c *gin.Context) {
 	}
 
 	err := h.paymentBiz.ProcessSePayWebhook(c.Request.Context(), webhook)
-	if errors.Is(err,business.ErrPaymentReview){
-        c.JSON(http.StatusOK,gin.H{"status":"review_required"})
-        return
-    }
+	// Acknowledge delivery only after settlement or a durable review record.
+	// Receipt by SePay does not mean the booking was confirmed.
+	if errors.Is(err, business.ErrPaymentReview) {
+		c.JSON(http.StatusOK, gin.H{"success": true})
+		return
+	}
     if errors.Is(err,business.ErrPaymentConfig){
         c.JSON(http.StatusServiceUnavailable,gin.H{"error":"Receiving account is not configured"})
         return
@@ -185,9 +189,7 @@ func (h *handler) SePayWebhook(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *handler) VerifyCryptoPayment(c *gin.Context) {

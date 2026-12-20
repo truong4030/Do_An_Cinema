@@ -205,6 +205,7 @@ services:
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
       - SEPAY_WEBHOOK_TOKEN=${SEPAY_WEBHOOK_TOKEN:-}
       - SEPAY_RECEIVER_ACCOUNT=${SEPAY_RECEIVER_ACCOUNT:-}
+      - SEPAY_RECEIVER_BANK=${SEPAY_RECEIVER_BANK:-}
       - DB_CONNECTION=postgres
       - DB_HOST=postgres
       - DB_PORT=5432
