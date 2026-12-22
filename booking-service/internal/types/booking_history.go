@@ -3,6 +3,10 @@ package types
 import "time"
 
 type BookingHistory struct {
+ BranchID string `json:"branch_id,omitempty"`
+ BranchName string `json:"branch_name,omitempty"`
+ BranchCode string `json:"branch_code,omitempty"`
+ BranchAddress string `json:"branch_address,omitempty"`
 	Id          string     `json:"id"`
 	UserId      string     `json:"user_id"`
 	ShowtimeId  string     `json:"showtime_id"`
@@ -20,6 +24,9 @@ type BookingHistory struct {
 }
 
 type TicketWithBookingInfo struct {
+ BranchID string `json:"branch_id,omitempty"`
+ BranchName string `json:"branch_name,omitempty"`
+ BranchCode string `json:"branch_code,omitempty"`
 	Id         string     `json:"id"`
 	BookingId  string     `json:"booking_id"`
 	ShowtimeId string     `json:"showtime_id"`

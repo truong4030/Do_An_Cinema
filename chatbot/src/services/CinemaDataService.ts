@@ -2,6 +2,8 @@ import type { Pool } from 'pg'
 import { CatalogItemDatastore } from '../datastore/CatalogItemDatastore.js'
 import type { ActiveCatalogItem } from '../types/catalogItem.js'
 
+import { CinemaLookup, branchLabel, type Cinema } from './CinemaLookup.js'
+
 interface ShowtimeRow {
     title: string
     starts_at: string
@@ -53,32 +55,35 @@ export class CinemaDataService {
         this.catalogItemDatastore = new CatalogItemDatastore(pool)
     }
 
-    async getLiveContext(): Promise<string> {
+    async getLiveContext(branch?: Cinema): Promise<string> {
         const [showtimes, catalogItems] = await Promise.all([
-            this.pool.query<ShowtimeRow>(`
-                SELECT
-                    m.title,
-                    TO_CHAR(st.start_time AT TIME ZONE 'Asia/Ho_Chi_Minh', 'DD/MM/YYYY HH24:MI') AS starts_at,
-                    r.room_number,
-                    st.format,
-                    st.base_price::text AS base_price
-                FROM showtimes st
-                JOIN movies m ON m.id = st.movie_id
-                JOIN rooms r ON r.id = st.room_id
-                WHERE st.status = 'SCHEDULED'
-                    AND st.start_time > NOW()
-                    AND st.start_time < NOW() + INTERVAL '7 days'
-                ORDER BY st.start_time ASC
-                LIMIT 30
-            `),
-            this.catalogItemDatastore.getActiveItems(),
+            branch ? new CinemaLookup(this.pool).slots(branch.id, {}, 10) : [],
+            this.catalogItemDatastore.getActiveItems(branch?.id),
         ])
-
         const today = new Intl.DateTimeFormat('vi-VN', {
             timeZone: 'Asia/Ho_Chi_Minh',
             dateStyle: 'full',
         }).format(new Date())
-
-        return buildCinemaContext(showtimes.rows, catalogItems, today)
+        if (!branch) {
+            const services = catalogItems.map(
+                (item) =>
+                    item.name +
+                    ' · ' +
+                    item.description.slice(0, 100) +
+                    ' · ' +
+                    Number(item.price).toLocaleString('vi-VN') +
+                    ' đ',
+            )
+            return [
+                'Chưa chọn chi nhánh. Hỏi khách chọn rạp trước khi cung cấp lịch, ghế, giá vé hoặc bỏng nước.',
+                'Dịch vụ chung của hệ thống',
+                ...services,
+            ].join('\n')
+        }
+        return [
+            'Chi nhánh đang chọn ' + branchLabel(branch),
+            'Chỉ dùng dữ liệu của rạp này. Lịch bên dưới là một số suất gần nhất.',
+            buildCinemaContext(showtimes, catalogItems, today),
+        ].join('\n')
     }
 }

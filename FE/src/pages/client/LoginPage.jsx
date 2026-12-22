@@ -50,7 +50,7 @@ export default function LoginPage({ onLogin }) {
         try {
           const checkout = JSON.parse(pendingCheckout)
           if (typeof checkout.showtimeId === 'string' && Array.isArray(checkout.seatIds)) {
-            navigate(`/showtimes/${encodeURIComponent(checkout.showtimeId)}/booking`, {
+            navigate(`/showtimes/${encodeURIComponent(checkout.showtimeId)}/booking`+(typeof checkout.branchId==='string'&&checkout.branchId?'?branch_id='+encodeURIComponent(checkout.branchId):''), {
               replace: true,
               state: { resumeCheckout: true },
             })

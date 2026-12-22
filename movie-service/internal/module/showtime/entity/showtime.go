@@ -25,6 +25,7 @@ type Room struct {
 	bun.BaseModel `bun:"table:rooms"`
 
 	Id         string `bun:"id,pk" json:"id"`
+	BranchID string `bun:"branch_id" json:"branch_id"`
 	RoomNumber int    `bun:"room_number" json:"room_number"`
 	Capacity   int    `bun:"capacity" json:"capacity"`
 	RoomType   string `bun:"room_type" json:"room_type"`

@@ -31,6 +31,10 @@ func DropConcessionTables(ctx context.Context, db *bun.DB) error {
 }
 
 func SeedConcessionPermissions(ctx context.Context, db *bun.DB) error {
+ var managed bool
+ if err:=db.NewRaw("SELECT to_regclass('cinema_access_rules') IS NOT NULL").Scan(ctx,&managed);err!=nil{return err}
+ if managed{return nil}
+
  for _,p:=range []struct{code,name,desc string}{
  {"concession_manage","Quản lý bỏng nước","Quản lý sản phẩm, combo và tồn kho"},
  {"concession_fulfill","Giao bỏng nước","Chuẩn bị và xác nhận giao đồ ăn"},

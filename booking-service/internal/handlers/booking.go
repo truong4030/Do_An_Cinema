@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"booking-service/internal/datastore"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"booking-service/internal/pkg/response"
 	"booking-service/internal/services"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/samber/do"
 )
@@ -82,6 +82,7 @@ func (h *BookingHandler) CreateBooking(c echo.Context) error {
 		SeatIds     []string `json:"seat_ids" validate:"required,dive,uuid"`
 		TotalAmount int      `json:"total_amount"`
 		BookingType string   `json:"booking_type"`
+		BranchID string `json:"branch_id"`
 	}
 
 	if err = c.Bind(&request); err != nil {
@@ -98,17 +99,23 @@ func (h *BookingHandler) CreateBooking(c echo.Context) error {
 		bookingType = strings.ToUpper(request.BookingType)
 	}
 
-	if bookingType == "OFFLINE" {
+	if request.BranchID!=""{
+        id,err:=uuid.Parse(request.BranchID)
+        if err!=nil||id.String()!=request.BranchID{return response.BadRequest(c,"Mã chi nhánh không hợp lệ")}
+    }
+    if bookingType == "OFFLINE" {
+        if request.BranchID==""{return response.BadRequest(c,"Vui lòng chọn chi nhánh bán vé")}
 		userRole, ok := c.Get("userRole").(string)
 		if !ok || (userRole != "ticket_staff" && userRole != "admin" && userRole != "manager_staff") {
 			return response.Forbidden(c, "Only ticket staff, managers, and admins can create box office bookings")
 		}
 	}
 
-	booking, err := bookingService.CreateBooking(c.Request().Context(), userId, request.ShowtimeId, request.SeatIds, request.TotalAmount, models.BookingType(bookingType))
+	booking, err := bookingService.CreateBooking(c.Request().Context(), userId, request.ShowtimeId, request.SeatIds, request.TotalAmount, models.BookingType(bookingType),request.BranchID)
 	if err != nil {
-		if errors.Is(err, services.ErrInvalidBookingData) {
-			return response.BadRequest(c, "Invalid booking data")
+		if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+        if errors.Is(err, services.ErrInvalidBookingData) {
+			return response.BadRequest(c, "Thông tin đặt vé không hợp lệ: kiểm tra suất chiếu, ghế và giá vé.")
 		}
 
 		if errors.Is(err, services.ErrSeatAlreadyBooked) {
@@ -145,71 +152,50 @@ func (h *BookingHandler) GetBookingByID(c echo.Context) error {
 	}
 
 	uid, _ := c.Get("user_id").(string)
-	role, _ := c.Get("userRole").(string)
-	if uid != booking.UserId && role != "admin" && role != "ticket_staff" && role != "manager_staff" {
-		return response.Forbidden(c, "Booking does not belong to you")
-	}
+	if err=bookingService.AuthorizeBookingRead(c.Request().Context(),booking,uid);err!=nil{
+        if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+        return response.ErrorWithMessage(c,"Failed to authorize booking")
+    }
 	return response.SuccessWithMessage(c, "Booking fetched successfully", booking)
 }
 
-func canAccessTickets(c echo.Context) bool {
-	role, _ := c.Get("userRole").(string)
-	if role == "admin" { return true }
-	if role != "ticket_staff" && role != "manager_staff" { return false }
-	permissions, _ := c.Get("userPermissions").([]string)
-	for _, p := range permissions {
-		if p == "ticket_view" || p == "ticket_issue" { return true }
-	}
-	return false
-}
-
 func (h *BookingHandler) SearchTickets(c echo.Context) error {
-	if !canAccessTickets(c) { return response.Forbidden(c, "Không có quyền tra cứu vé") }
-	bookingService, err := do.Invoke[*services.BookingService](h.container)
-	if err != nil {
-		return response.InternalServerError(c, "Failed to get booking service")
-	}
-
-	var query struct {
-		BookingId  string `query:"booking_id"`
-		ShowtimeId string `query:"showtime_id"`
-		TicketId string `query:"ticket_id"`
-	}
-	if err := c.Bind(&query); err != nil {
-		return response.BadRequest(c, fmt.Sprintf("Invalid query parameters: %s", err.Error()))
-	}
-
-	tickets, err := bookingService.SearchTickets(c.Request().Context(), query.BookingId, query.ShowtimeId, query.TicketId)
-	if err != nil {
-		fmt.Printf("ERROR SearchTickets: %v\n", err)
-		return response.ErrorWithMessage(c, fmt.Sprintf("Failed to search tickets: %s", err.Error()))
-	}
-
-	return response.SuccessWithMessage(c, "Tickets fetched successfully", map[string]interface{}{
-		"tickets": tickets,
-	})
+ uid,_:=c.Get("user_id").(string)
+ if uid==""{return response.Unauthorized(c,"Vui lòng đăng nhập")}
+ svc,err:=do.Invoke[*services.BookingService](h.container)
+ if err!=nil{return response.InternalServerError(c,"Failed to get booking service")}
+ rows,err:=svc.SearchTickets(c.Request().Context(),uid,c.QueryParam("branch_id"),c.QueryParam("booking_id"),c.QueryParam("showtime_id"),c.QueryParam("ticket_id"))
+ if err!=nil{
+  if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+  if errors.Is(err,services.ErrInvalidBookingData){return response.BadRequest(c,"Chọn chi nhánh và đúng một mã tra cứu hợp lệ")}
+  return response.ErrorWithMessage(c,"Không thể tra cứu vé")
+ }
+ c.Response().Header().Set("Cache-Control","no-store")
+ return response.SuccessWithMessage(c,"Tickets fetched successfully",map[string]interface{}{"tickets":rows})
 }
-
 func (h *BookingHandler) MarkTicketAsUsed(c echo.Context) error {
-	if !canAccessTickets(c) { return response.Forbidden(c, "Không có quyền soát vé") }
-	bookingService, err := do.Invoke[*services.BookingService](h.container)
-	if err != nil {
-		return response.InternalServerError(c, "Failed to get booking service")
-	}
-
-	ticketId := c.Param("id")
-	if ticketId == "" {
-		return response.BadRequest(c, "Ticket ID is required")
-	}
-
-	err = bookingService.MarkTicketAsUsed(c.Request().Context(), ticketId)
-	if err != nil {
-		if errors.Is(err, services.ErrTicketNotFound) {
-			return response.NotFound(c, services.ErrTicketNotFound)
-		}
-		if errors.Is(err, datastore.ErrTicketAlreadyUsed) { return c.JSON(409, map[string]any{"code":409,"message":err.Error()}) }
-		return response.ErrorWithMessage(c, fmt.Sprintf("Failed to mark ticket as used: %s", err.Error()))
-	}
-
-	return response.SuccessWithMessage(c, "Ticket marked as used successfully", nil)
+ uid,_:=c.Get("user_id").(string)
+ if uid==""{return response.Unauthorized(c,"Vui lòng đăng nhập")}
+ svc,err:=do.Invoke[*services.BookingService](h.container)
+ if err!=nil{return response.InternalServerError(c,"Failed to get booking service")}
+ source:=c.QueryParam("source");if source==""{source="MANUAL"}
+ result,err:=svc.MarkTicketAsUsed(c.Request().Context(),uid,c.QueryParam("branch_id"),c.Param("id"),source)
+ if err!=nil{
+  if errors.Is(err,services.ErrBranchAccess){return response.Forbidden(c,err.Error())}
+  if errors.Is(err,services.ErrInvalidBookingData){return response.BadRequest(c,"Mã vé, chi nhánh hoặc nguồn quét không hợp lệ")}
+  return response.ErrorWithMessage(c,"Không thể xác nhận sử dụng vé; hãy kiểm tra lại trạng thái trước khi thử lại")
+ }
+ c.Response().Header().Set("Cache-Control","no-store")
+ status,message:=409,"Vé không đủ điều kiện vào rạp"
+ switch result.Outcome{
+ case "ACCEPTED":status,message=200,"Vé hợp lệ, đã xác nhận vào rạp"
+ case "NOT_FOUND":status,message=404,"Không tìm thấy vé tại chi nhánh đã chọn"
+ case "ALREADY_USED":message="Vé đã sử dụng"
+ case "UNPAID":message="Đơn chưa thanh toán hợp lệ"
+ case "SHOWTIME_CLOSED":message="Phòng hoặc suất chiếu không hoạt động"
+ case "TOO_EARLY":message="Chưa đến thời gian vào rạp (30 phút trước giờ chiếu)"
+ case "TOO_LATE":message="Suất chiếu đã kết thúc"
+ case "INVALID_TICKET":message="Vé hoặc ghế không hợp lệ"
+ }
+ return c.JSON(status,map[string]any{"code":status,"message":message,"data":result})
 }

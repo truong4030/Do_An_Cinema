@@ -1,3 +1,4 @@
+import {has} from '../../services/permissionService'
 import { useEffect, useState } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import { FaArrowLeft } from 'react-icons/fa'
@@ -18,6 +19,10 @@ const BoxOfficePaymentPage = () => {
   const [payment, setPayment] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [now,setNow]=useState(Date.now())
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[])
+  const remaining=booking?Math.max(0,Math.ceil((new Date(booking.created_at).getTime()+300000-now)/1000)):0
+  const holdExpired=!!booking&&(booking.status==='CANCELLED'||(booking.status==='PENDING'&&remaining===0))
 
   useEffect(() => {
     fetchBookingAndPayment().then()
@@ -33,7 +38,12 @@ const BoxOfficePaymentPage = () => {
         return
       }
 
-      setBooking(bookingResponse.data)
+      const b=bookingResponse.data
+      const expected=location.state?.boxOfficeSale?.showtime?.branch_id
+      if(b.booking_type!=='OFFLINE'||!b.branch_id||(expected&&expected!==b.branch_id)){
+        setBooking(null);setError('Đơn không thuộc giao dịch bán vé tại chi nhánh đã chọn.');return
+      }
+      setBooking(b)
 
       try {
         const existing = await apiClient.get('/payments/booking/'+bookingId)
@@ -50,8 +60,10 @@ const BoxOfficePaymentPage = () => {
   const finishCart = async order => {
     try {
       setError('')
+      if(holdExpired||booking?.status!=='PENDING')throw new Error('Đơn không còn khả năng thanh toán.')
       const result = await bookingService.getBookingById(bookingId)
       if(result.code!==200 || !result.data) throw new Error('Không tìm thấy booking')
+      if(result.data.booking_type!=='OFFLINE'||result.data.branch_id!==booking.branch_id||result.data.status!=='PENDING')throw new Error('Đơn hoặc chi nhánh không hợp lệ.')
       setBooking(result.data)
       const response = await apiClient.post('/payments',{booking_id:bookingId,amount:result.data.total_amount})
       if(!response.data?.success || !response.data.data?.id) throw new Error(response.data?.message||'Không tạo được thanh toán')
@@ -60,6 +72,7 @@ const BoxOfficePaymentPage = () => {
     }catch(e){setError(e.response?.data?.message||e.message)}
   }
   const handleManualConfirm = async (paymentMethod) => {
+    if (holdExpired) throw new Error('Đơn đã hết hạn, vui lòng đặt lại.')
     if (!payment) {
       throw new Error('Payment not found')
     }
@@ -75,17 +88,17 @@ const BoxOfficePaymentPage = () => {
     return response.data
   }
 
-  const handlePaymentSuccess = () => {
-    const boxOfficeSale = location.state?.boxOfficeSale ? {...location.state.boxOfficeSale,booking} : null
-    if (boxOfficeSale) {
-      navigate('/admin/box-office', {
-        replace: true,
-        state: { completedBooking: boxOfficeSale },
-      })
-      return
-    }
-
-    navigate(`/admin/ticket-search?bookingId=${bookingId}`)
+  const handlePaymentSuccess = async () => {
+    try{
+      const response=await bookingService.getBookingById(bookingId)
+      const confirmed=response.data
+      if(response.code!==200||confirmed?.status!=='CONFIRMED'||confirmed.booking_type!=='OFFLINE'||confirmed.branch_id!==booking?.branch_id)throw new Error('Chưa xác nhận được giao dịch đã thanh toán.')
+      setBooking(confirmed)
+      const sale=location.state?.boxOfficeSale
+      if(sale&&sale.showtime?.branch_id===confirmed.branch_id){
+        navigate('/admin/box-office',{replace:true,state:{completedBooking:{...sale,booking:confirmed}}})
+      }else navigate('/admin/ticket-search?bookingId='+encodeURIComponent(bookingId)+'&branch_id='+encodeURIComponent(confirmed.branch_id))
+    }catch(err){setError(err.response?.data?.message||err.message||'Không thể kiểm tra thanh toán. Vui lòng kiểm tra lại, không nhận tiền lần nữa.')}
   }
 
   if (loading) {
@@ -137,20 +150,25 @@ const BoxOfficePaymentPage = () => {
 
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {error&&<p role="alert" className="text-red-600 mb-4">{error}</p>}
-          {!cartReady && booking && <ConcessionPicker light bookingId={bookingId} onSaved={finishCart}/>}
-          {cartReady && <PaymentMethods
+          {booking&&booking.status==='PENDING'&&<p className="text-amber-700 text-center mb-4">Thời gian giữ ghế: {String(Math.floor(remaining/60)).padStart(2,'0')}:{String(remaining%60).padStart(2,'0')}</p>}
+          {holdExpired&&<p className="text-red-700 text-center mb-4">Đơn đã hết hạn. Không nhận thêm tiền; vui lòng tạo booking mới.</p>}
+          {!cartReady && booking && booking.status==='PENDING' && (has('concession_sell')?<ConcessionPicker light bookingId={bookingId} disabled={holdExpired} onSaved={finishCart}/>:<button className="bg-blue-700 text-white rounded px-4 py-2" disabled={holdExpired} onClick={()=>finishCart()}>Tiếp tục thanh toán vé</button>)}
+          {cartReady && booking?.status==='PENDING' && <PaymentMethods
             booking={booking}
             isBoxOffice={true}
+            holdExpired={holdExpired}
             onManualConfirm={handleManualConfirm}
             onPaymentSuccess={handlePaymentSuccess}
             theme="light"
           />}
+          {booking?.status==='CONFIRMED'&&<button className="bg-green-600 text-white px-4 py-2 rounded mb-4" onClick={handlePaymentSuccess}>Xem giao dịch đã thanh toán / In vé</button>}
           {cartReady && <ConcessionReceipt bookingId={bookingId} light />}
 
           {booking && (
             <div className="mt-8 bg-white rounded-xl shadow-lg p-6 border border-gray-200">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Thông tin đặt vé</h3>
               <div className="grid grid-cols-2 gap-4 text-sm">
+                <div className="col-span-2"><p className="text-gray-600">Chi nhánh</p><p className="text-gray-900 font-semibold">{booking.branch_code} – {booking.branch_name}</p></div>
                 <div>
                   <p className="text-gray-600">Mã booking</p>
                   <p className="text-gray-900 font-semibold">{booking.id}</p>

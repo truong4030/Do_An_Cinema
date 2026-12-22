@@ -1,25 +1,37 @@
 package services
 
 import (
-	"context"
-	"testing"
+ "context"
+ "errors"
+ "testing"
 
-	"booking-service/internal/models"
+ "booking-service/internal/models"
+ "github.com/google/uuid"
 )
 
-func TestEnrichTicketsWithBookingDataReturnsEmptyWithoutDependencies(t *testing.T) {
-	service := &BookingService{}
+func TestSearchTicketsRejectsInvalidScopeBeforeDependencies(t *testing.T) {
+ service := &BookingService{}
+ id := uuid.NewString()
+ for _, tc := range []struct{ branch, booking, showtime, ticket string }{
+  {"", id, "", ""},
+  {"bad", id, "", ""},
+  {id, "", "", ""},
+  {id, id, id, ""},
+  {id, "", "", "bad"},
+ } {
+  got, err := service.SearchTickets(context.Background(), id, tc.branch, tc.booking, tc.showtime, tc.ticket)
+  if !errors.Is(err, ErrInvalidBookingData) || got != nil {
+   t.Fatalf("SearchTickets(%+v) = %v, %v; want invalid booking data before accessing DB", tc, got, err)
+  }
+ }
+}
 
-	for _, tickets := range [][]*models.Ticket{nil, {}} {
-		got, err := service.enrichTicketsWithBookingData(context.Background(), tickets, nil)
-		if err != nil {
-			t.Fatalf("enrichTicketsWithBookingData() error = %v", err)
-		}
-		if got == nil {
-			t.Fatal("enrichTicketsWithBookingData() returned nil tickets")
-		}
-		if len(got) != 0 {
-			t.Fatalf("enrichTicketsWithBookingData() returned %d tickets, want 0", len(got))
-		}
-	}
+func TestEnrichBookingHistoryReturnsEmptyWithoutDependencies(t *testing.T) {
+ service := &BookingService{}
+ for _, bookings := range [][]*models.Booking{nil, {}} {
+  got, err := service.enrichBookingsWithShowtimeData(context.Background(), bookings)
+  if err != nil || got == nil || len(got) != 0 {
+   t.Fatalf("enrichBookingsWithShowtimeData() = %v, %v; want non-nil empty history", got, err)
+  }
+ }
 }

@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { FaArrowLeft, FaSave } from 'react-icons/fa'
-import { useNavigate, useParams } from 'react-router-dom'
-import AdminLayout from '../../components/admin/AdminLayout'
-import { roomService } from '../../services/roomApi'
-import { seatService } from '../../services/seatApi'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { withOperations } from '../../components/admin/OperationScope'
+import { operationMessage } from '../../services/cinemaOperations'
 
-const SeatFormPage = () => {
-  const navigate = useNavigate()
+const SeatFormPage = ({ roomService,seatService, scoped }) => {
+  const go = useNavigate()
+  const navigate = path => go(scoped(path))
+  const [params] = useSearchParams()
   const { id } = useParams()
   const isEditing = Boolean(id)
 
   const [formData, setFormData] = useState({
-    room_id: '',
+    room_id: params.get('roomId') || '',
     seat_number: '',
     row_number: '',
     seat_type: 'REGULAR',
@@ -33,11 +34,12 @@ const SeatFormPage = () => {
 
   const fetchRooms = async () => {
     try {
-      const response = await roomService.getRooms(1, 100)
+      const response = await roomService.allRooms()
       if (response.success) {
         setRooms(response.data.data || [])
       }
     } catch (err) {
+      setError(operationMessage(err))
       console.error('Error fetching rooms:', err)
     }
   }
@@ -60,7 +62,7 @@ const SeatFormPage = () => {
         setError('Không thể tải thông tin ghế')
       }
     } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
+      setError(operationMessage(err))
       console.error('Error fetching seat:', err)
     } finally {
       setLoading(false)
@@ -93,12 +95,12 @@ const SeatFormPage = () => {
         await seatService.createSeat(requestData)
       }
 
-      navigate('/admin/seats')
+      navigate('/admin/seats'+(formData.room_id?'?roomId='+encodeURIComponent(formData.room_id):''))
     } catch (err) {
       if (err.response?.data?.message?.includes('already exists')) {
         setError('Vị trí ghế này đã tồn tại trong phòng')
       } else {
-        setError(isEditing ? 'Có lỗi xảy ra khi cập nhật ghế' : 'Có lỗi xảy ra khi tạo ghế')
+        setError(operationMessage(err))
       }
       console.error('Error saving seat:', err)
     } finally {
@@ -116,21 +118,21 @@ const SeatFormPage = () => {
 
   if (loading && isEditing) {
     return (
-      <AdminLayout>
+      <>
         <div className="flex justify-center items-center h-64">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
         </div>
-      </AdminLayout>
+      </>
     )
   }
 
   return (
-    <AdminLayout>
+    <>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <button
-            onClick={() => navigate('/admin/seats')}
+            onClick={() => navigate('/admin/seats'+(formData.room_id?'?roomId='+encodeURIComponent(formData.room_id):''))}
             className="text-gray-600 hover:text-gray-900"
           >
             <FaArrowLeft size={20} />
@@ -162,7 +164,7 @@ const SeatFormPage = () => {
                 </label>
                 <select
                   id="room_id"
-                  name="room_id"
+                  name="room_id" disabled={isEditing}
                   value={formData.room_id}
                   onChange={handleChange}
                   required
@@ -188,7 +190,7 @@ const SeatFormPage = () => {
                 <input
                   type="text"
                   id="row_number"
-                  name="row_number"
+                  name="row_number" pattern="[a-zA-Z]{1,2}" maxLength={2}
                   value={formData.row_number}
                   onChange={handleChange}
                   required
@@ -208,7 +210,7 @@ const SeatFormPage = () => {
                 <input
                   type="text"
                   id="seat_number"
-                  name="seat_number"
+                  name="seat_number" inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3}
                   value={formData.seat_number}
                   onChange={handleChange}
                   required
@@ -282,14 +284,14 @@ const SeatFormPage = () => {
             <div className="flex justify-end gap-4 pt-6 border-t">
               <button
                 type="button"
-                onClick={() => navigate('/admin/seats')}
+                onClick={() => navigate('/admin/seats'+(formData.room_id?'?roomId='+encodeURIComponent(formData.room_id):''))}
                 className="px-6 py-2 text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50"
               >
                 Hủy
               </button>
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !rooms.some(r=>r.id===formData.room_id)}
                 className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {loading ? (
@@ -303,8 +305,8 @@ const SeatFormPage = () => {
           </form>
         </div>
       </div>
-    </AdminLayout>
+    </>
   )
 }
 
-export default SeatFormPage
+export default withOperations('seats', SeatFormPage)

@@ -1,7 +1,6 @@
 import express from 'express'
 import dotenv from 'dotenv'
 import database from './config/database'
-import redisClient from './config/redis'
 import analyticsRoutes from './routes/analytics-routes'
 
 dotenv.config()
@@ -23,11 +22,9 @@ app.use('/api/v1/analytics', analyticsRoutes)
 
 const startServer = async () => {
     try {
-        database.connect()
+        if (!process.env.JWT_SECRET) throw new Error('Missing JWT_SECRET')
+        await database.connect().query('SELECT 1 FROM cinema_booking_branches LIMIT 0')
         console.log('Connected to PostgreSQL')
-
-        await redisClient.connect()
-        console.log('Connected to Redis')
 
         app.listen(PORT, () => {
             console.log(`Analytics service is running on port ${PORT}`)
@@ -43,7 +40,6 @@ const shutdown = async () => {
 
     try {
         await database.disconnect()
-        await redisClient.disconnect()
         console.log('Disconnected from databases')
         process.exit(0)
     } catch (error) {

@@ -2,6 +2,7 @@ package rest
 
 import (
 	"crypto/subtle"
+ "errors"
 	"github.com/golang-jwt/jwt/v5"
 	"net/http"
 	"os"
@@ -71,6 +72,17 @@ func RequirePaymentActor(c *gin.Context) {
 	c.Next()
 }
 
+func paymentFailure(c *gin.Context, err error, fallback string) {
+ status:=http.StatusInternalServerError
+ message:=fallback
+ switch {
+ case errors.Is(err,business.ErrPaymentAccess):status=http.StatusForbidden;message=err.Error()
+ case errors.Is(err,business.ErrPaymentInvalid):status=http.StatusConflict;message="Đơn hết hạn hoặc thông tin thanh toán không hợp lệ"
+ case errors.Is(err,business.ErrCryptoDisabled):status=http.StatusServiceUnavailable;message=err.Error()
+ }
+ c.JSON(status,gin.H{"success":false,"message":message})
+}
+
 func (h *handler) CreatePayment(c *gin.Context) {
 	var req struct {
 		BookingId string  `json:"booking_id" binding:"required"`
@@ -87,13 +99,11 @@ func (h *handler) CreatePayment(c *gin.Context) {
 
 	payment, err := h.paymentBiz.CreatePayment(c.Request.Context(), req.BookingId, req.Amount)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to create payment",
-		})
+		paymentFailure(c,err,"Failed to create payment")
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    payment,
@@ -119,6 +129,7 @@ func (h *handler) GetPaymentByBookingId(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    payment,
@@ -157,16 +168,28 @@ func (h *handler) SePayWebhook(c *gin.Context) {
 	}
 
 	err := h.paymentBiz.ProcessSePayWebhook(c.Request.Context(), webhook)
-	if err != nil {
+	// Acknowledge delivery only after settlement or a durable review record.
+	// Receipt by SePay does not mean the booking was confirmed.
+	if errors.Is(err, business.ErrPaymentReview) {
+		c.JSON(http.StatusOK, gin.H{"success": true})
+		return
+	}
+    if errors.Is(err,business.ErrPaymentConfig){
+        c.JSON(http.StatusServiceUnavailable,gin.H{"error":"Receiving account is not configured"})
+        return
+    }
+    if errors.Is(err,business.ErrPaymentInvalid){
+        c.JSON(http.StatusBadRequest,gin.H{"error":"Invalid incoming transfer"})
+        return
+    }
+    if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to process webhook",
 		})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *handler) VerifyCryptoPayment(c *gin.Context) {
@@ -182,11 +205,7 @@ func (h *handler) VerifyCryptoPayment(c *gin.Context) {
 
 	err := h.paymentBiz.VerifyCryptoPayment(c.Request.Context(), &req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to verify crypto payment",
-			"error":   err.Error(),
-		})
+		paymentFailure(c,err,"Failed to verify crypto payment")
 		return
 	}
 
@@ -231,11 +250,7 @@ func (h *handler) ConfirmPayment(c *gin.Context) {
 
 	err := h.paymentBiz.ConfirmPayment(c.Request.Context(), paymentId, paymentMethod)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to confirm payment",
-			"error":   err.Error(),
-		})
+		paymentFailure(c,err,"Failed to confirm payment")
 		return
 	}
 

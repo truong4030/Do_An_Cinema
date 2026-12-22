@@ -25,7 +25,8 @@ const userApi = axios.create({
 export const userService = {
   getUserById: async (id) => {
     try {
-      const response = await userApi.get(`/users/${id}`)
+      const token = localStorage.getItem(window.location.pathname.startsWith('/admin') ? 'adminToken' : 'token')
+      const response = await userApi.get(`/users/${id}`, {headers: {Authorization: `Bearer ${token}`}})
       return response.data
     } catch (error) {
       console.error(`Error fetching user ${id}:`, error)

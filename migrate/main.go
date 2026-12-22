@@ -29,20 +29,35 @@ func main() {
 
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "branch-access":
+            if err := datastore.CreateCinemaAccess(ctx,db); err!=nil {log.Fatal(err)}
+            log.Println("Phase 11 access installed. Review staff assignments in branch management.")
+            return
+        case "branch-operations":
+			if err := datastore.CreateCinemaOperations(ctx, db); err != nil { log.Fatal(err) }
+			log.Println("Branch operations installed. No cinema data changed.")
+		case "branch-activation":
+			if err := datastore.CreateCinemaActivation(ctx, db); err != nil { log.Fatal(err) }
+			fmt.Println("Branch activation migration completed; no cinema activated.")
+			return
+		case "ticket-admission":
+			if err := datastore.CreateCinemaTicketAdmission(ctx, db); err != nil { log.Fatal(err) }
+			fmt.Println("Ticket admission audit migration completed.")
+			return
 		case "up":
-			log.Println(MigrateAll(ctx, db))
+			if err := MigrateAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		case "upseed":
 			if err := MigrateAll(ctx, db); err != nil {
 				log.Fatal(err)
 			}
-			log.Println(SeedAll(ctx, db))
+			if err := SeedAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		case "down":
 			log.Println(DropAllTables(ctx, db))
 			return
 		case "seed":
-			log.Println(SeedAll(ctx, db))
+			if err := SeedAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		case "reset":
 			log.Println("Flushing Redis...")
@@ -58,7 +73,7 @@ func main() {
 				log.Fatal(err)
 			}
 			log.Println("Seeding all data...")
-			log.Println(SeedAll(ctx, db))
+			if err := SeedAll(ctx, db); err != nil { log.Fatal(err) }
 			return
 		default:
 			log.Fatalf("Unknown command: %s", os.Args[1])
@@ -99,6 +114,16 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 		datastore.CreateChatTable,
 		datastore.CreateChatbotCatalogItemTable,
 		datastore.CreateConcessionTables,
+		datastore.CreateCinemaBranchTables,
+		datastore.CreateCinemaWorkspaceTables,
+		datastore.CreateCinemaSalesFoundation,
+		datastore.CreateCinemaVoucherScopes,
+		datastore.CreateCinemaConcessionInventory,
+		datastore.CreateCinemaSchedulePreparation,
+		datastore.CreateCinemaLivePromotion,
+		datastore.CreateCinemaPaymentIntegrity,
+		datastore.CreateCinemaTicketAdmission,
+		datastore.CreateCinemaActivation,
 	}
 
 	for _, migrateFunc := range migrationFuncs {
@@ -112,12 +137,24 @@ func MigrateAll(ctx context.Context, db *bun.DB) error {
 	}
 
 	if err := datastore.SeedConcessionPermissions(ctx, db); err != nil { return err }
+	if err := datastore.CreateCinemaAccess(ctx,db); err!=nil{return err}
 	fmt.Println("All tables created successfully!")
 	return nil
 }
 
 func DropAllTables(ctx context.Context, db *bun.DB) error {
 	dropFuncs := []func(context.Context, *bun.DB) error{
+		datastore.DropCinemaAccess,
+		datastore.DropCinemaActivation,
+		datastore.DropCinemaTicketAdmission,
+		datastore.DropCinemaPaymentIntegrity,
+		datastore.DropCinemaLivePromotion,
+		datastore.DropCinemaSchedulePreparation,
+		datastore.DropCinemaConcessionInventory,
+		datastore.DropCinemaVoucherScopes,
+		datastore.DropCinemaSalesFoundation,
+		datastore.DropCinemaWorkspaceTables,
+		datastore.DropCinemaBranchTables,
 		datastore.DropConcessionTables,
 		datastore.DropChatTable,
 		datastore.DropChatbotCatalogItemTable,
@@ -165,7 +202,7 @@ func SeedAll(ctx context.Context, db *bun.DB) error {
 	}
 	if roleCount > 0 {
 		fmt.Println("Seed data already exists; skipping seed.")
-		if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; return datastore.SeedConcessionPermissions(ctx, db)
+		if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; if err := datastore.SeedConcessionPermissions(ctx, db); err != nil { return err }; return nil
 	}
 
 	seedFuncs := []func(context.Context, *bun.DB) error{
@@ -191,7 +228,7 @@ func SeedAll(ctx context.Context, db *bun.DB) error {
 	}
 
 	fmt.Println("All data seeded successfully!")
-	if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; return datastore.SeedConcessionPermissions(ctx, db)
+	if err := datastore.SeedVoucherPermission(ctx, db); err != nil { return err }; if err := datastore.SeedConcessionPermissions(ctx, db); err != nil { return err }; if err:=datastore.SeedLegacyBranchAssignments(ctx, db);err!=nil{return err};return datastore.CreateCinemaAccess(ctx,db)
 }
 
 func FlushRedis(ctx context.Context) error {

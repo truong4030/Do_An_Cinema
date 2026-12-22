@@ -15,17 +15,18 @@ export class CatalogItemDatastore {
         return result.rows
     }
 
-    async getActiveItems(): Promise<ActiveCatalogItem[]> {
+    async getActiveItems(branchId?: string): Promise<ActiveCatalogItem[]> {
         const result = await this.pool.query<ActiveCatalogItem>(`
             SELECT item_type, name, description, price::double precision AS price
             FROM chatbot_catalog_items
             WHERE is_active = TRUE AND item_type = 'service'
             UNION ALL
-            SELECT 'combo' AS item_type, name, description, price::double precision AS price
-            FROM concession_products WHERE active AND stock > 0
+            SELECT 'combo' AS item_type, i.name, coalesce(i.description,'') AS description, i.price::float8 AS price
+            FROM cinema_concession_inventory i JOIN cinema_branches b ON b.id=i.branch_id
+            WHERE b.id=$1 AND b.status='ACTIVE' AND i.active AND i.stock>0
             ORDER BY item_type ASC, name ASC
             LIMIT 40
-        `)
+        `, [branchId])
         return result.rows
     }
 
@@ -63,9 +64,10 @@ export class CatalogItemDatastore {
     }
 
     async deleteItem(id: string): Promise<boolean> {
-        const result = await this.pool.query('DELETE FROM chatbot_catalog_items WHERE id = $1 AND item_type = 'service'', [
-            id,
-        ])
+        const result = await this.pool.query(
+            'DELETE FROM chatbot_catalog_items WHERE id = $1 AND item_type = $2',
+            [id, 'service'],
+        )
         return (result.rowCount || 0) > 0
     }
 }

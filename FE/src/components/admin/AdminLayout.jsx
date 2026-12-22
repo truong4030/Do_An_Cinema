@@ -1,3 +1,5 @@
+import {canOpen} from '../../services/permissionService'
+import { cinemaService } from '../../services/cinemaService'
 import { useState, useEffect } from 'react'
 import {
   FaBars,
@@ -20,7 +22,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 const SIDEBAR_PREFERENCE_KEY = 'adminSidebarOpen'
 
-export default function AdminLayout({ children }) {
+export default function AdminLayout({ children, operations = false }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => (
@@ -30,7 +32,14 @@ export default function AdminLayout({ children }) {
   const [adminUser, setAdminUser] = useState(() => 
     JSON.parse(localStorage.getItem('adminUser') || '{}')
   )
-  const userPermissions = adminUser?.permissions || []
+  const canWorkspace=canOpen('/admin/branch-workspace',adminUser)
+  const [workspaceBranches,setWorkspaceBranches]=useState([])
+  const workspaceID=location.pathname.match(/^\/admin\/branch-workspace\/([^/]+)$/)?.[1]||''
+  useEffect(()=>{
+    let live=true
+    if(canWorkspace&&!operations)cinemaService.workspaces().then(rows=>{if(live)setWorkspaceBranches(rows)}).catch(()=>{if(live)setWorkspaceBranches([])})
+    return()=>{live=false}
+  },[canWorkspace,adminUser?.id,operations])
 
   // Auto-open/close sidebar based on screen size
   useEffect(() => {
@@ -59,16 +68,7 @@ export default function AdminLayout({ children }) {
     return () => window.removeEventListener('adminUserUpdated', handleAdminUserUpdate)
   }, [])
 
-  const hasPermission = (permissionCode) => {
-    if (!permissionCode) return true
-    return (["voucher_manage","concession_manage","concession_fulfill","ticket_view","ticket_issue"].includes(permissionCode) && adminUser.role === "admin") || userPermissions.includes(permissionCode)
-  }
-
-  const isItemVisible = (item) => {
-    if (!item.permission) return true
-
-    return hasPermission(item.permission)
-  }
+  const isItemVisible = item => canOpen(item.path,adminUser)
 
   const handleLogout = () => {
     localStorage.removeItem('adminToken')
@@ -84,10 +84,11 @@ export default function AdminLayout({ children }) {
   const navItems = [
     {
       path: '/admin/dashboard',
-      label: 'Dashboard',
+      label: 'Tổng quan',
       icon: FaChartBar,
-      permission: 'profile_view',
     },
+    {path:"/admin/branch-workspace", label:"Không gian chi nhánh", icon:FaDoorOpen, workspaceOnly:true},
+    {path:"/admin/cinemas", label:"Quản lý chi nhánh", icon:FaDoorOpen, adminOnly:true},
     {path:"/admin/concessions", label:"Quản lý bỏng nước", icon:FaMoneyBillWave, permission:"concession_manage"},
     {path:"/admin/concession-orders", label:"Giao bỏng nước", icon:FaMoneyBillWave, permission:"concession_fulfill"},
     {path:"/admin/vouchers", label:"Quản lý khuyến mãi", icon:FaMoneyBillWave, permission:"voucher_manage"},
@@ -95,80 +96,68 @@ export default function AdminLayout({ children }) {
       path: '/admin/movies',
       label: 'Quản lý phim',
       icon: FaFilm,
-      permission: 'movie_manage',
     },
     {
       path: '/admin/news',
       label: 'Tin tức',
       icon: FaNewspaper,
-      permission: 'news_manage',
     },
     {
       path: '/admin/rooms',
       label: 'Phòng chiếu',
       icon: FaDoorOpen,
-      permission: 'seat_manage',
     },
     {
       path: '/admin/seats',
       label: 'Ghế ngồi',
       icon: FaCouch,
-      permission: 'seat_manage',
     },
     {
       path: '/admin/showtimes',
       label: 'Lịch chiếu',
       icon: FaClock,
-      permission: 'showtime_manage',
     },
     {
       path: '/admin/box-office',
       label: 'Bán vé tại quầy',
       icon: FaShoppingCart,
-      permission: 'ticket_issue',
     },
     {
       path: '/admin/ticket-search',
-      label: 'Xuất vé',
+      label: adminUser.permissions?.includes('ticket_issue')?'Tra cứu và xuất vé':adminUser.permissions?.includes('ticket_reprint')?'Tra cứu và in lại vé':'Tra cứu vé',
       icon: FaSearch,
-      permission: 'ticket_view',
     },
     {
       path: '/admin/revenue',
       label: 'Doanh thu',
       icon: FaMoneyBillWave,
-      permission: 'report_view',
     },
     {
       path: '/admin/staff',
       label: 'Nhân viên',
       icon: FaUser,
-      permission: 'staff_manage',
     },
     {
       path: '/admin/permissions',
       label: 'Phân quyền',
       icon: FaUserShield,
-      permission: 'permission_manage',
     },
     {
       path: '/admin/chatbot-documents',
-      label: 'Chatbot Documents',
+      label: 'Tài liệu Chatbot',
       icon: FaRobot,
-      permission: 'news_manage',
     },
     {
       path: '/admin/chatbot-catalog',
       label: 'Dịch vụ Chatbot',
       icon: FaRobot,
-      permission: 'news_manage',
     },
   ]
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50/30 to-gray-50">
       <header className="bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 text-white shadow-lg sticky top-0 z-50 h-16 border-b border-slate-600/50">
-        <div className="px-6 h-full flex items-center">
+        <div className="px-3 sm:px-6 h-full flex items-center">
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-4">
               <button
@@ -193,10 +182,10 @@ export default function AdminLayout({ children }) {
                   <FaFilm className="text-white text-lg" />
                 </div>
                 <div>
-                  <h1 className="text-xl font-bold m-0">
+                  <h1 className="text-base sm:text-xl font-bold m-0">
                     HQ Cinema Admin
                   </h1>
-                  <p className="text-xs text-slate-300 m-0">
+                  <p className="hidden sm:block text-xs text-slate-300 m-0">
                     Hệ thống quản lý rạp chiếu phim
                   </p>
                 </div>
@@ -204,7 +193,12 @@ export default function AdminLayout({ children }) {
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-white/10 rounded-lg">
+              {adminUser.role==='ticket_staff' && <span className="text-sm text-white">{adminUser.branches?.[0]?.code}</span>}
+              {!operations&&canWorkspace&&workspaceBranches.length>0&&<select aria-label="Mở không gian chi nhánh" title="Mở không gian thiết lập chi nhánh" className="hidden md:block max-w-48 rounded bg-slate-700 text-white px-2 py-1.5 text-sm border border-slate-500" value={workspaceID} onChange={e=>navigate('/admin/branch-workspace/'+e.target.value)}>
+                <option value="" disabled>Không gian chi nhánh</option>
+                {workspaceBranches.map(b=><option key={b.id} value={b.id}>{b.code} – {b.name}</option>)}
+              </select>}
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-white/10 rounded-lg max-w-48 truncate">
                 <FaUser className="text-sm text-blue-300" />
                 <span className="text-sm text-white">
                   {adminUser?.name || 'Admin'}
@@ -213,10 +207,11 @@ export default function AdminLayout({ children }) {
               <button
                 type="button"
                 onClick={handleLogout}
+                aria-label="Đăng xuất"
                 className="flex items-center gap-2 bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg text-white cursor-pointer transition-all duration-200 shadow-sm hover:shadow-md text-sm font-medium"
               >
                 <FaSignOutAlt size={16} />
-                <span>Đăng xuất</span>
+                <span className="hidden sm:inline">Đăng xuất</span>
               </button>
             </div>
           </div>
@@ -253,7 +248,9 @@ export default function AdminLayout({ children }) {
                       type="button"
                       key={item.path}
                       onClick={() => {
-                        navigate(item.path)
+                        const activeWorkspace = workspaceBranches.find(b=>b.id===workspaceID && b.status==='ACTIVE')
+                        const manage = ['/admin/rooms','/admin/seats','/admin/showtimes'].includes(item.path)
+                        navigate(manage && activeWorkspace ? item.path+'?branch_id='+activeWorkspace.id : item.path)
                         if (window.innerWidth < 1024) {
                           setIsSidebarOpen(false)
                         }
@@ -280,7 +277,7 @@ export default function AdminLayout({ children }) {
         </aside>
 
         <main className="flex-1 min-w-0 min-h-[calc(100vh-4rem)] bg-gray-50">
-          <div className="p-8">
+          <div className="p-4 sm:p-6 xl:p-8">
             <div className="max-w-[1400px] mx-auto">{children}</div>
           </div>
         </main>

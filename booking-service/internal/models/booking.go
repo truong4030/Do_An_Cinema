@@ -24,6 +24,10 @@ const (
 type Booking struct {
 	bun.BaseModel `bun:"table:bookings,alias:b"`
 
+	BranchID string `bun:"-" json:"branch_id,omitempty"`
+	BranchName string `bun:"-" json:"branch_name,omitempty"`
+	BranchCode string `bun:"-" json:"branch_code,omitempty"`
+	BranchAddress string `bun:"-" json:"branch_address,omitempty"`
 	Id             string        `bun:"id,pk" json:"id"`
 	UserId         string        `bun:"user_id,notnull" json:"user_id"`
 	ShowtimeId     string        `bun:"showtime_id,notnull" json:"showtime_id"`

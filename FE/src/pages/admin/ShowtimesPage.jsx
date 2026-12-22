@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { FaCalendarAlt, FaClock, FaEdit, FaPlus, FaSearch, FaTrash, FaTable, FaStream } from 'react-icons/fa'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import AdminLayout from '../../components/admin/AdminLayout'
-import { showtimeService } from '../../services/showtimeApi'
-import { roomService } from '../../services/roomApi'
+import { withOperations } from '../../components/admin/OperationScope'
+import { operationMessage } from '../../services/cinemaOperations'
 import Card from '../../components/common/Card'
 import Button from '../../components/common/Button'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 import ShowtimeTimelineView from '../../components/admin/ShowtimeTimelineView'
-import { formatDateTime, toLocalDatetimeString } from '../../utils/dateUtils'
+import { vietnamTime } from '../../services/cinemaOperations'
+const formatDateTime = value => new Date(value).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'medium',timeStyle:'short'})
 
-const ShowtimesPage = () => {
-  const navigate = useNavigate()
+const ShowtimesPage = ({ showtimeService, scoped, branch }) => {
+  const go = useNavigate()
+  const navigate = path => go(scoped(path))
   const [searchParams] = useSearchParams()
   const [showtimes, setShowtimes] = useState([])
   const [rooms, setRooms] = useState([])
@@ -28,13 +29,14 @@ const ShowtimesPage = () => {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [viewMode, setViewMode] = useState(() => searchParams.get('view') || 'table')
-  const [timelineDate, setTimelineDate] = useState(() => searchParams.get('date') || new Date().toISOString().split('T')[0])
+  const [timelineDate, setTimelineDate] = useState(() => searchParams.get('date') || vietnamTime(Date.now()).slice(0,10))
 
   const showtimeFormats = showtimeService.getShowtimeFormats()
   const showtimeStatuses = showtimeService.getShowtimeStatuses()
 
   const fetchShowtimes = async () => {
     try {
+      setError('')
       setLoading(true)
 
       const pageSize = viewMode === 'timeline' ? 1000 : 10
@@ -44,9 +46,7 @@ const ShowtimesPage = () => {
 
       if (viewMode === 'timeline') {
         useDateFrom = timelineDate
-        const nextDay = new Date(timelineDate)
-        nextDay.setDate(nextDay.getDate() + 1)
-        useDateTo = nextDay.toISOString().split('T')[0]
+        useDateTo = timelineDate
       }
 
       const response = await showtimeService.getShowtimes(
@@ -66,31 +66,11 @@ const ShowtimesPage = () => {
         setShowtimes(showtimesData)
         setTotalPages(response.data.paging?.total_pages || 1)
 
-        const uniqueMovies = []
-        const uniqueRooms = []
-        const movieIds = new Set()
-        const roomIds = new Set()
-
-        showtimesData.forEach((showtime) => {
-          if (showtime.movie && !movieIds.has(showtime.movie.id)) {
-            uniqueMovies.push(showtime.movie)
-            movieIds.add(showtime.movie.id)
-          }
-          if (showtime.room && !roomIds.has(showtime.room.id)) {
-            uniqueRooms.push(showtime.room)
-            roomIds.add(showtime.room.id)
-          }
-        })
-
-        setMovies(uniqueMovies)
-        if (viewMode !== 'timeline') {
-          setRooms(uniqueRooms)
-        }
       } else {
         setError('Không thể tải danh sách lịch chiếu')
       }
     } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
+      setError(operationMessage(err))
       console.error('Error fetching showtimes:', err)
     } finally {
       setLoading(false)
@@ -113,22 +93,12 @@ const ShowtimesPage = () => {
   ])
 
   useEffect(() => {
-    if (viewMode === 'timeline') {
-      fetchAllRooms().then()
-    }
-  }, [viewMode])
-
-  const fetchAllRooms = async () => {
-    try {
-      const response = await roomService.getRooms(1, 100, '', '', 'ACTIVE')
-      if (response.success) {
-        const roomsData = response.data?.data || []
-        setRooms(roomsData)
-      }
-    } catch (err) {
-      console.error('Error fetching rooms:', err)
-    }
-  }
+    let live=true
+    showtimeService.options().then(options=>{
+      if(live){setRooms(options.rooms);setMovies(options.movies)}
+    }).catch(err=>{if(live)setError(operationMessage(err))})
+    return ()=>{live=false}
+  }, [showtimeService])
 
   const handleDateChange = (newDate) => {
     setTimelineDate(newDate)
@@ -140,26 +110,16 @@ const ShowtimesPage = () => {
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa lịch chiếu này?')) {
+    if (!window.confirm(`${branch.code} · Hủy suất chiếu này? Lịch sử sẽ được giữ lại.`)) {
       return
     }
 
     try {
-      await showtimeService.deleteShowtime(id)
+      await showtimeService.cancel(id)
       fetchShowtimes().then()
     } catch (err) {
-      alert('Có lỗi xảy ra khi xóa lịch chiếu')
+      alert(operationMessage(err))
       console.error('Error deleting showtime:', err)
-    }
-  }
-
-  const handleStatusChange = async (id, newStatus) => {
-    try {
-      await showtimeService.updateShowtimeStatus(id, newStatus)
-      fetchShowtimes().then()
-    } catch (err) {
-      alert('Có lỗi xảy ra khi cập nhật trạng thái')
-      console.error('Error updating status:', err)
     }
   }
 
@@ -191,19 +151,13 @@ const ShowtimesPage = () => {
     return showtime.movie ? showtime.movie.title : showtime.movie_id
   }
 
-  const isUpcoming = (showtime) => {
-    const now = new Date()
-    const startTime = new Date(showtime.start_time)
-    return startTime > now && showtime.status === 'SCHEDULED'
-  }
-
   const handleCreateFromTimeline = (roomId, startTime) => {
-    const dateTimeStr = toLocalDatetimeString(startTime)
+    const dateTimeStr = vietnamTime(startTime)
     navigate(`/admin/showtimes/new?roomId=${roomId}&startTime=${encodeURIComponent(dateTimeStr)}`)
   }
 
   return (
-    <AdminLayout>
+    <>
       <div className="space-y-6">
         <Card>
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -211,7 +165,7 @@ const ShowtimesPage = () => {
               <h1 className="text-3xl font-bold text-gray-900 mb-2">Quản lý Lịch chiếu</h1>
               <p className="text-gray-600">Quản lý lịch chiếu phim</p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex bg-gray-100 rounded-lg p-1">
                 <button
                   onClick={() => setViewMode('table')}
@@ -225,7 +179,7 @@ const ShowtimesPage = () => {
                   <span>Bảng</span>
                 </button>
                 <button
-                  onClick={() => setViewMode('timeline')}
+                  onClick={() => { setViewMode('timeline'); setSelectedStatus(''); setCurrentPage(1) }}
                   className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors ${
                     viewMode === 'timeline'
                       ? 'bg-white text-blue-600 shadow-sm'
@@ -236,7 +190,7 @@ const ShowtimesPage = () => {
                   <span>Timeline</span>
                 </button>
               </div>
-              <Link to="/admin/showtimes/new">
+              <Link to={scoped('/admin/showtimes/new')}>
                 <Button>
                   <FaPlus />
                   <span>Thêm mới</span>
@@ -248,7 +202,7 @@ const ShowtimesPage = () => {
 
         {viewMode === 'timeline' && (
           <Card>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <div className="flex-1">
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Chọn ngày xem timeline
@@ -407,9 +361,9 @@ const ShowtimesPage = () => {
             </div>
           </div>
         ) : viewMode === 'timeline' ? (
-          <ShowtimeTimelineView
+          <ShowtimeTimelineView scoped={scoped}
             showtimes={showtimes}
-            rooms={rooms}
+            rooms={rooms.filter(r=>r.status==="ACTIVE"&&(!selectedRoom||r.id===selectedRoom))}
             selectedDate={timelineDate}
             onCreateShowtime={handleCreateFromTimeline}
             onDateChange={handleDateChange}
@@ -448,7 +402,7 @@ const ShowtimesPage = () => {
                   {showtimes.map((showtime) => (
                     <tr
                       key={showtime.id}
-                      className={`hover:bg-gray-50 ${isUpcoming(showtime) ? 'bg-blue-50' : ''}`}
+                      className={`hover:bg-gray-50 ${showtime.editable ? 'bg-blue-50' : ''}`}
                     >
                       <td className="px-6 py-4">
                         <div className="text-sm font-medium text-gray-900">
@@ -483,22 +437,14 @@ const ShowtimesPage = () => {
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <select
-                          value={showtime.status}
-                          onChange={(e) => handleStatusChange(showtime.id, e.target.value)}
-                          className={`text-xs px-2 py-1 rounded-full ${getStatusColor(showtime.status)} border-0`}
-                        >
-                          {showtimeStatuses.map((status) => (
-                            <option key={status.value} value={status.value}>
-                              {status.label}
-                            </option>
-                          ))}
-                        </select>
+                        <span className={`text-xs px-3 py-1 rounded-full ${getStatusColor(showtime.status)}`}>
+                          {showtimeStatuses.find(s=>s.value===showtime.status)?.label||showtime.status}
+                        </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                        <div className="flex items-center justify-end gap-2">
+                        {showtime.editable?<div className="flex items-center justify-end gap-2">
                           <Link
-                            to={`/admin/showtimes/${showtime.id}/edit`}
+                            to={scoped(`/admin/showtimes/${showtime.id}/edit`)}
                             className="text-indigo-600 hover:text-indigo-900"
                             title="Chỉnh sửa"
                           >
@@ -507,11 +453,11 @@ const ShowtimesPage = () => {
                           <button
                             onClick={() => handleDelete(showtime.id)}
                             className="text-red-600 hover:text-red-900"
-                            title="Xóa"
+                            title="Hủy suất chiếu"
                           >
                             <FaTrash />
                           </button>
-                        </div>
+                        </div>:<span className="text-xs text-gray-500">Chỉ xem</span>}
                       </td>
                     </tr>
                   ))}
@@ -608,8 +554,8 @@ const ShowtimesPage = () => {
           </>
         )}
       </div>
-    </AdminLayout>
+    </>
   )
 }
 
-export default ShowtimesPage
+export default withOperations('showtimes', ShowtimesPage)

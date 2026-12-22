@@ -1,17 +1,20 @@
+import {has} from '../../services/permissionService'
 import { useEffect, useState } from 'react'
 import { FaPlus, FaSearch } from 'react-icons/fa'
 import { Link, useNavigate } from 'react-router-dom'
-import AdminLayout from '../../components/admin/AdminLayout'
-import { roomService } from '../../services/roomApi'
+import { withOperations } from '../../components/admin/OperationScope'
+import { operationMessage } from '../../services/cinemaOperations'
 import DataTable from '../../components/shared/DataTable'
 import { formatDate } from '../../utils/formatters'
 import Card from '../../components/common/Card'
 import Button from '../../components/common/Button'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 
-const RoomsPage = () => {
-  const navigate = useNavigate()
+const RoomsPage = ({ roomService, scoped, branch }) => {
+  const go = useNavigate()
+  const navigate = path => go(scoped(path))
   const [rooms, setRooms] = useState([])
+  const canManage=has('room_manage')
   const [repairing,setRepairing]=useState('')
   const [notice,setNotice]=useState('')
   const [loading, setLoading] = useState(true)
@@ -44,7 +47,7 @@ const RoomsPage = () => {
         setError('Không thể tải danh sách phòng')
       }
     } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
+      setError(operationMessage(err))
       console.error('Error fetching rooms:', err)
     } finally {
       setLoading(false)
@@ -61,15 +64,16 @@ const RoomsPage = () => {
   }
 
   const handleDelete = async (room) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa phòng này?')) {
+    if (!window.confirm(`${branch.code} · Xóa phòng ${room.room_number} và toàn bộ ghế trong phòng?`)) {
       return
     }
 
     try {
       await roomService.deleteRoom(room.id)
-      fetchRooms()
+      if (rooms.length===1 && currentPage>1) setCurrentPage(p=>p-1)
+      else fetchRooms()
     } catch (err) {
-      alert('Có lỗi xảy ra khi xóa phòng')
+      alert(operationMessage(err))
       console.error('Error deleting room:', err)
     }
   }
@@ -140,8 +144,8 @@ const RoomsPage = () => {
       render:room=><div className="space-y-1 text-sm">
         <b>{room.actual_seats??'—'} / {room.capacity}</b>
         {room.actual_seats===0?<div className="text-red-700">Chưa khởi tạo</div>:room.actual_seats!==room.capacity?<div className="text-amber-700">Lệch sức chứa</div>:<div className="text-green-700">Đủ ghế</div>}
-        {room.actual_seats===0&&<button type="button" disabled={!!repairing} onClick={()=>repair(room,true)} className="text-blue-700 underline disabled:opacity-50">Khởi tạo ghế</button>}
-        {room.actual_seats>0&&room.actual_seats!==room.capacity&&<button type="button" disabled={!!repairing} onClick={()=>repair(room,false)} className="text-blue-700 underline disabled:opacity-50">Đồng bộ sức chứa</button>}
+        {canManage&&room.actual_seats===0&&<button type="button" disabled={!!repairing} onClick={()=>repair(room,true)} className="text-blue-700 underline disabled:opacity-50">Khởi tạo ghế</button>}
+        {canManage&&room.actual_seats>0&&room.actual_seats!==room.capacity&&<button type="button" disabled={!!repairing} onClick={()=>repair(room,false)} className="text-blue-700 underline disabled:opacity-50">Đồng bộ sức chứa</button>}
       </div>
     },
     {
@@ -161,7 +165,7 @@ const RoomsPage = () => {
   ]
 
   return (
-    <AdminLayout>
+    <>
       <div className="space-y-6">
         <Card>
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -169,12 +173,12 @@ const RoomsPage = () => {
               <h1 className="text-3xl font-bold text-gray-900 mb-2">Quản lý Phòng chiếu</h1>
               <p className="text-gray-600">Quản lý thông tin các phòng chiếu trong rạp</p>
             </div>
-            <Link to="/admin/rooms/new">
+            {canManage&&<Link to={scoped('/admin/rooms/new')}>
               <Button>
                 <FaPlus />
                 <span>Thêm phòng mới</span>
               </Button>
-            </Link>
+            </Link>}
           </div>
         </Card>
 
@@ -246,7 +250,7 @@ const RoomsPage = () => {
               onView={room=>navigate('/admin/seats?roomId='+encodeURIComponent(room.id))}
               onEdit={handleEdit}
               onDelete={handleDelete}
-              actions={['view', 'edit', 'delete']}
+              actions={[...(has('seat_manage')?['view']:[]),...(canManage?['edit','delete']:[])]}
               emptyMessage="Không có phòng nào"
               loading={loading}
             />
@@ -291,8 +295,8 @@ const RoomsPage = () => {
           </>
         )}
       </div>
-    </AdminLayout>
+    </>
   )
 }
 
-export default RoomsPage
+export default withOperations('rooms', RoomsPage)

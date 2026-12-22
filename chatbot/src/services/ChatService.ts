@@ -14,6 +14,7 @@ import {
     validateQuestion,
 } from '../utils/index.js'
 import { CinemaDataService } from './CinemaDataService.js'
+import type { Cinema } from './CinemaLookup.js'
 import type { EmbeddingService } from './EmbeddingService.js'
 
 export class ChatService {
@@ -47,11 +48,11 @@ export class ChatService {
         return crypto.createHash('md5').update(question.toLowerCase().trim()).digest('hex')
     }
 
-    async processQuestion(question: string): Promise<QuestionResponse> {
+    async processQuestion(question: string, branch?: Cinema): Promise<QuestionResponse> {
         const sanitizedQuestion = validateQuestion(question)
-        const liveContext = await this.cinemaDataService.getLiveContext()
+        const liveContext = await this.cinemaDataService.getLiveContext(branch)
 
-        const questionHash = this.hashQuestion(sanitizedQuestion)
+        const questionHash = this.hashQuestion((branch?.id || 'public') + ':' + sanitizedQuestion)
         const liveContextHash = crypto.createHash('sha256').update(liveContext).digest('hex')
         const cacheKey = `question:${questionHash}:${liveContextHash}`
 
@@ -77,7 +78,7 @@ export class ChatService {
             created_at: new Date(),
         }
 
-        this.chatDatastore.createChatRecord(chat).then()
+        this.chatDatastore.createChatRecord(chat).catch(() => logger.warn('Không lưu được câu hỏi chung'))
 
         const response: QuestionResponse = {
             question: sanitizedQuestion,

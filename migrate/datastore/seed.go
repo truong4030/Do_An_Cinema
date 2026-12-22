@@ -81,7 +81,7 @@ func SeedPermissions(ctx context.Context, db *bun.DB) error {
 		})
 	}
 
-	_, err := db.NewInsert().Model(&permissions).Exec(ctx)
+	_, err := db.NewInsert().Model(&permissions).On("CONFLICT (code) DO NOTHING").Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to seed permissions: %w", err)
 	}
@@ -121,23 +121,46 @@ func SeedRolePermissions(ctx context.Context, db *bun.DB) error {
 	}
 
 	managerStaffCodes := []string{
-		"movie_manage",
-		"showtime_manage",
-		"seat_manage",
-		"news_manage",
-		"report_view",
 		"profile_view",
 		"profile_update",
+		"dashboard_view",
+		"movie_manage",
+		"room_view",
+		"room_manage",
+		"seat_manage",
+		"showtime_manage",
+		"branch_setup",
+		"ticket_view",
+		"ticket_reprint",
+		"booking_history",
+		"stock_price",
+		"stock_manage",
+		"stock_history",
+		"voucher_manage",
+		"news_manage",
+		"report_view",
+		"report_ticket",
+		"report_food",
+		"report_movie",
+		"report_compare",
+		"report_export",
 	}
 
 	ticketStaffCodes := []string{
-		"booking_create",
-		"booking_manage",
-		"ticket_issue",
-		"payment_process",
-		"ticket_view",
 		"profile_view",
 		"profile_update",
+		"booking_create",
+		"booking_manage",
+		"dashboard_view",
+		"pos_sell",
+		"ticket_view",
+		"ticket_issue",
+		"ticket_reprint",
+		"ticket_admit",
+		"payment_process",
+		"booking_history",
+		"concession_sell",
+		"concession_fulfill",
 	}
 
 	customerCodes := []string{

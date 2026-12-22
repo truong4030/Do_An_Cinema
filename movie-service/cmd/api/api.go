@@ -10,9 +10,9 @@ import (
 	"movie-service/middleware"
 
 	"github.com/gin-gonic/gin"
- "github.com/samber/do"
- "github.com/uptrace/bun"
+	"github.com/samber/do"
 	"github.com/sirupsen/logrus"
+	"github.com/uptrace/bun"
 	"github.com/urfave/cli/v2"
 )
 
@@ -36,10 +36,11 @@ func ServeAPI() *cli.Command {
 
 func startRouteV1(group *gin.RouterGroup) {
 	i := container.NewContainer()
- db,err:=do.Invoke[*bun.DB](i)
- if err!=nil{panic(err)}
- manageSeats:=middleware.RequireCinemaPermission(db,"seat_manage")
- manageShowtimes:=middleware.RequireCinemaPermission(db,"showtime_manage")
+	// All administrative mutations must now include an explicit branch.
+	// Old clients must refresh before writing, even for HQ001.
+	retired := func(c *gin.Context) {
+		c.AbortWithStatusJSON(410, gin.H{"success": false, "message": "Hãy tải lại trang và chọn chi nhánh để quản lý phòng, ghế hoặc lịch chiếu."})
+	}
 
 	movieApi, err := rest.NewAPI(i)
 	if err != nil {
@@ -66,52 +67,57 @@ func startRouteV1(group *gin.RouterGroup) {
 		panic(err)
 	}
 
+	db, err := do.Invoke[*bun.DB](i)
+	if err != nil {
+		panic(err)
+	}
+	editMovies := middleware.RequireCinemaPermission(db, "movie_manage")
 	// Movie endpoints
 	movies := group.Group("/movies")
 	{
 		movies.GET("", movieApi.GetMovies)
-		movies.POST("", movieApi.CreateMovie)
+		movies.POST("", editMovies, movieApi.CreateMovie)
 		movies.GET("/stats", movieApi.GetMovieStats)
 		movies.GET("/genres", movieApi.GetGenres)
 		movies.GET("/:id", movieApi.GetMovieById)
-		movies.PUT("/:id", movieApi.UpdateMovie)
-		movies.DELETE("/:id", movieApi.DeleteMovie)
-		movies.PATCH("/:id/status", movieApi.UpdateMovieStatus)
+		movies.PUT("/:id", editMovies, movieApi.UpdateMovie)
+		movies.DELETE("/:id", editMovies, movieApi.DeleteMovie)
+		movies.PATCH("/:id/status", editMovies, movieApi.UpdateMovieStatus)
 	}
 
 	// Room endpoints
 	rooms := group.Group("/rooms")
 	{
 		rooms.GET("", roomApi.GetRooms)
-		rooms.POST("", manageSeats, roomApi.CreateRoom)
+		rooms.POST("", retired)
 		rooms.GET("/:id", roomApi.GetRoomById)
-		rooms.PUT("/:id", manageSeats, roomApi.UpdateRoom)
-		rooms.DELETE("/:id", manageSeats, roomApi.DeleteRoom)
-		rooms.PATCH("/:id/status", manageSeats, roomApi.UpdateRoomStatus)
+		rooms.PUT("/:id", retired)
+		rooms.DELETE("/:id", retired)
+		rooms.PATCH("/:id/status", retired)
 	}
 
 	// Seat endpoints
 	seats := group.Group("/seats")
 	{
 		seats.GET("", seatApi.GetSeats)
-		seats.POST("", manageSeats, seatApi.CreateSeat)
+		seats.POST("", retired)
 		seats.GET("/locked", seatApi.GetLockedSeats)
 		seats.GET("/:id", seatApi.GetSeatById)
-		seats.PUT("/:id", manageSeats, seatApi.UpdateSeat)
-		seats.DELETE("/:id", manageSeats, seatApi.DeleteSeat)
-		seats.PATCH("/:id/status", manageSeats, seatApi.UpdateSeatStatus)
+		seats.PUT("/:id", retired)
+		seats.DELETE("/:id", retired)
+		seats.PATCH("/:id/status", retired)
 	}
 
 	// Showtime endpoints
 	showtimes := group.Group("/showtimes")
 	{
 		showtimes.GET("", showtimeApi.GetShowtimes)
-		showtimes.POST("", manageShowtimes, showtimeApi.CreateShowtime)
+		showtimes.POST("", retired)
 		showtimes.GET("/upcoming", showtimeApi.GetUpcomingShowtimes)
 		showtimes.GET("/:id", showtimeApi.GetShowtimeById)
-		showtimes.PUT("/:id", manageShowtimes, showtimeApi.UpdateShowtime)
-		showtimes.DELETE("/:id", manageShowtimes, showtimeApi.DeleteShowtime)
-		showtimes.PATCH("/:id/status", manageShowtimes, showtimeApi.UpdateShowtimeStatus)
+		showtimes.PUT("/:id", retired)
+		showtimes.DELETE("/:id", retired)
+		showtimes.PATCH("/:id/status", retired)
 	}
 
 	// News endpoints
@@ -121,8 +127,8 @@ func startRouteV1(group *gin.RouterGroup) {
 		news.GET("/summaries/:id", newsApi.GetNewsSummaryByID)
 
 		// Admin news endpoints
-		// TODO: Add middleware for admin/manager_staff authentication
-		newsAdmin := news.Group("/admin")
+
+		newsAdmin := news.Group("/admin", middleware.RequireCinemaPermission(db, "news_manage"))
 		{
 			newsAdmin.GET("/summaries", newsApi.GetAllNewsSummaries)
 			newsAdmin.PUT("/summaries/:id", newsApi.UpdateNewsSummary)

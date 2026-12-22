@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import ConcessionPicker from '../../components/concession/ConcessionPicker'
 import Header from '../../components/Header'
-import { voucherService, money, voucherLabel, errorText } from '../../services/voucherService'
+import { voucherService, money, voucherLabel, voucherScopeLabel, errorText } from '../../services/voucherService'
 
 export default function CheckoutPage(){
  const {bookingId}=useParams(),navigate=useNavigate()
@@ -36,7 +36,7 @@ export default function CheckoutPage(){
    <div className="grid lg:grid-cols-3 gap-6"><div className="lg:col-span-2 space-y-5">
     <section className={box}><h2 className="text-xl font-bold mb-4">Thông tin đặt vé</h2><div className="flex gap-5">
      {b.poster_url&&<img className="w-28 h-40 object-cover rounded-lg" src={b.poster_url} alt={b.movie_title}/>}
-     <div className="space-y-2"><h3 className="font-bold text-lg">{b.movie_title}</h3><p className="text-gray-300">Suất chiếu: {new Date(b.start_time).toLocaleString('vi-VN')}</p><p>Phòng: {b.room_number}</p><p>Ghế ({b.seats.length}): {b.seats.map(s=>s.seat_number).join(', ')}</p></div>
+     <div className="space-y-2"><h3 className="font-bold text-lg">{b.movie_title}</h3><p className="text-gray-300">Suất chiếu: {new Date(b.start_time).toLocaleString('vi-VN')}</p><p>Rạp: {b.branch_name}</p><p>Phòng: {b.room_number}</p><p>Ghế ({b.seats.length}): {b.seats.map(s=>s.seat_number).join(', ')}</p></div>
     </div><div className="border-t border-gray-700 mt-4 pt-3 space-y-2">{b.seats.map(s=><div key={s.seat_number} className="flex justify-between text-sm"><span>{s.seat_number}</span><span>{money(s.price)}</span></div>)}</div></section>
     <section className={box}><h2 className="text-xl font-bold mb-3">Thông tin khách hàng</h2><p>{b.customer_name}</p><p className="text-gray-400">{b.email}</p></section>
     <ConcessionPicker bookingId={bookingId} disabled={expired||busy} onDirty={()=>setCartSaved(false)} onSaved={o=>{setData(d=>({...d,booking:{...d.booking,concession_amount:o.total}}));setCartSaved(true)}}/>
@@ -58,7 +58,7 @@ export default function CheckoutPage(){
    <div className="max-h-[55vh] overflow-auto space-y-3">{items.length===0&&<p className="text-gray-400">Bạn chưa lưu voucher nào.</p>}
     {items.map(v=><label key={v.user_voucher_id} className={'block p-4 rounded-lg border '+(v.reason?'border-gray-800 opacity-60':draft===v.user_voucher_id?'border-red-500 bg-red-950/20':'border-gray-700')}>
      <div className="flex items-center justify-between"><b>{v.code} · Giảm {voucherLabel(v)}</b><input type="radio" name="voucher" disabled={!!v.reason||!v.discount_amount} checked={draft===v.user_voucher_id} onChange={()=>setDraft(v.user_voucher_id)}/></div>
-     <p className="text-sm text-gray-400 mt-2">{v.reason||('Tiết kiệm '+money(v.discount_amount))}</p>{v.user_voucher_id===best?.user_voucher_id&&<p className="text-xs text-green-400">★ Đề xuất tốt nhất</p>}</label>)}
+     <p className="text-xs text-gray-400 mt-1">{voucherScopeLabel(v)}</p><p className="text-sm text-gray-400 mt-2">{v.reason||('Tiết kiệm '+money(v.discount_amount))}</p>{v.user_voucher_id===best?.user_voucher_id&&<p className="text-xs text-green-400">★ Đề xuất tốt nhất</p>}</label>)}
     <label className="block p-3"><input type="radio" name="voucher" checked={!draft} onChange={()=>setDraft('')}/> Không dùng voucher</label>
    </div><button onClick={()=>{setSelected(draft);setModal(false)}} className="w-full bg-red-600 rounded-lg p-3 font-bold mt-4">Áp dụng voucher</button>
   </div></div>}

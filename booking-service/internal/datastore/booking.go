@@ -22,12 +22,19 @@ func CreateBookingTable(ctx context.Context, db *bun.DB) error {
 	return nil
 }
 
+// Online history belongs to its customer. Counter history follows the
+// current assignment even after a seller has been transferred.
+const visibleHistory = `(b.booking_type <> 'OFFLINE' OR (cinema_can(b.user_id,'booking_history') AND EXISTS(
+ SELECT 1 FROM cinema_booking_branches x JOIN users u ON u.id=b.user_id JOIN roles r ON r.id=u.role_id
+ WHERE x.booking_id=b.id AND (r.name='admin' OR EXISTS(
+ SELECT 1 FROM cinema_staff_scope a WHERE a.user_id=u.id AND a.branch_id=x.branch_id)))))`
+
 func GetBookingsByUserId(ctx context.Context, db *bun.DB, userId string, limit, offset int) ([]*models.Booking, error) {
 	bookings := make([]*models.Booking, 0)
 
 	err := db.NewSelect().
 		Model(&bookings).
-		Where("user_id = ?", userId).
+		Where("user_id = ?", userId).Where(visibleHistory).
 		Where("status IN (?, ?, ?)", models.BookingStatusPending, models.BookingStatusConfirmed, models.BookingStatusCancelled).
 		Order("created_at DESC").
 		Limit(limit).
@@ -45,7 +52,7 @@ func GetBookingsByUserIdAndStatus(ctx context.Context, db *bun.DB, userId string
 
 	err := db.NewSelect().
 		Model(&bookings).
-		Where("user_id = ?", userId).
+		Where("user_id = ?", userId).Where(visibleHistory).
 		Where("status = ?", status).
 		Order("created_at DESC").
 		Limit(limit).
@@ -58,10 +65,14 @@ func GetBookingsByUserIdAndStatus(ctx context.Context, db *bun.DB, userId string
 	return bookings, nil
 }
 
+func GetTotalBookingsByUserId(ctx context.Context,db *bun.DB,userID string)(int,error){
+ return db.NewSelect().Model((*models.Booking)(nil)).Where("user_id=?",userID).Where(visibleHistory).Where("status IN ('PENDING','CONFIRMED','CANCELLED')").Count(ctx)
+}
+
 func GetTotalBookingsByUserIdAndStatus(ctx context.Context, db *bun.DB, userId string, status models.BookingStatus) (int, error) {
 	count, err := db.NewSelect().
 		Model((*models.Booking)(nil)).
-		Where("user_id = ?", userId).
+		Where("user_id = ?", userId).Where(visibleHistory).
 		Where("status = ?", status).
 		Count(ctx)
 	if err != nil {
@@ -160,7 +171,7 @@ func CancelExpiredOnlineBookings(ctx context.Context, db *bun.DB, cutoff time.Ti
 		Model(&bookings).
 		Column("id").
 		Where("status = ?", models.BookingStatusPending).
-		Where("(booking_type = ? OR (booking_type = ? AND EXISTS(SELECT 1 FROM concession_orders co WHERE co.booking_id = b.id)))", models.BookingTypeOnline, models.BookingTypeOffline).
+        Where("booking_type IN ('ONLINE','OFFLINE')").
 		Where("created_at <= ?", cutoff).
 		For("UPDATE SKIP LOCKED").
 		Scan(ctx)

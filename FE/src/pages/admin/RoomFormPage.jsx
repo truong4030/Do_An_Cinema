@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { FaArrowLeft, FaSave } from 'react-icons/fa'
 import { useNavigate, useParams } from 'react-router-dom'
-import AdminLayout from '../../components/admin/AdminLayout'
-import { roomService } from '../../services/roomApi'
+import { withOperations } from '../../components/admin/OperationScope'
+import { operationMessage } from '../../services/cinemaOperations'
 import {ROOM_TEMPLATES,buildSeatPreview} from '../../constants/roomTemplates'
 import SeatGrid from '../../components/SeatGrid'
 
-const RoomFormPage = () => {
-  const navigate = useNavigate()
+const RoomFormPage = ({ roomService, scoped, branch }) => {
+  const go = useNavigate()
+  const navigate = path => go(scoped(path))
   const { id } = useParams()
   const isEditing = Boolean(id)
 
@@ -50,7 +51,7 @@ const RoomFormPage = () => {
         setError('Không thể tải thông tin phòng')
       }
     } catch (err) {
-      setError('Có lỗi xảy ra khi tải dữ liệu')
+      setError(operationMessage(err))
       console.error('Error fetching room:', err)
     } finally {
       setLoading(false)
@@ -89,6 +90,11 @@ const RoomFormPage = () => {
       }
 
       if (isEditing) {
+        if (!existing) return
+        if (existing.room_type!==formData.room_type || existing.capacity!==capacity) {
+          if (!window.confirm(`${branch.code} · Tạo lại sơ đồ và thay thế toàn bộ thiết lập ghế của phòng ${existing.room_number}?`)) return
+          requestData.rebuild = true
+        }
         requestData.status = formData.status
         const result=await roomService.updateRoom(id, requestData)
         if(!result.success)throw new Error(result.message||'Không thể cập nhật phòng')
@@ -124,19 +130,19 @@ const RoomFormPage = () => {
 
   if (loading && isEditing) {
     return (
-      <AdminLayout>
+      <>
         <div className="flex justify-center items-center h-64">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
         </div>
-      </AdminLayout>
+      </>
     )
   }
 
   return (
-    <AdminLayout>
+    <>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <button
             onClick={() => navigate('/admin/rooms')}
             className="text-gray-600 hover:text-gray-900"
@@ -165,7 +171,7 @@ const RoomFormPage = () => {
             )}
 
             {!isEditing&&<label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={custom} onChange={e=>{setCustom(e.target.checked);if(!e.target.checked)setFormData(p=>({...p,capacity:String(ROOM_TEMPLATES.find(t=>t.value===p.room_type).capacity)}))}}/> Cấu hình sức chứa tùy chỉnh (1–500 vị trí)</label>}
-            {isEditing&&<p className="text-sm text-gray-600">Ghế thực tế: {existing?.actual_seats??'—'}. Không thay đổi loại phòng hoặc sức chứa khi đã có ghế; sử dụng chức năng đồng bộ tại danh sách phòng nếu số liệu bị lệch.</p>}
+            {isEditing&&<p className="text-sm text-gray-600">Ghế thực tế: {existing?.actual_seats??'—'}. Đổi loại phòng hoặc sức chứa sẽ tạo lại toàn bộ ghế. Chỉ thực hiện khi phòng chưa có giao dịch và không còn lịch chiếu hiệu lực.</p>}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Room Number */}
               <div>
@@ -195,7 +201,7 @@ const RoomFormPage = () => {
                 </label>
                 {!isEditing&&!custom?<select id="capacity" name="capacity" value={formData.capacity} onChange={handleChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg">
                   {ROOM_TEMPLATES.map(t=><option key={t.value} value={t.capacity}>{t.capacity} ghế – {t.label}</option>)}
-                </select>:<input type="number" id="capacity" name="capacity" min="1" max="500" step="1" required value={formData.capacity} onChange={handleChange} disabled={isEditing} className="w-full px-3 py-2 border border-gray-300 rounded-lg disabled:bg-gray-100"/>}
+                </select>:<input type="number" id="capacity" name="capacity" min="1" max="500" step="1" required value={formData.capacity} onChange={handleChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg disabled:bg-gray-100"/>}
               </div>
 
               {/* Room Type */}
@@ -206,7 +212,7 @@ const RoomFormPage = () => {
                 <select
                   id="room_type"
                   name="room_type"
-                  disabled={isEditing}
+                 
                   value={formData.room_type}
                   onChange={handleChange}
                   required
@@ -243,7 +249,7 @@ const RoomFormPage = () => {
               )}
             </div>
 
-            {!isEditing&&<section className="border rounded-xl p-4 space-y-3">
+            {(!isEditing||existing?.room_type!==formData.room_type||existing?.capacity!==Number(formData.capacity))&&<section className="border rounded-xl p-4 space-y-3">
               <h2 className="font-bold">Xem trước sơ đồ ghế tự động</h2>
               <p className="text-sm text-gray-600">Tổng {preview.length} vị trí · {new Set(preview.map(s=>s.row_number)).size} hàng · Ghế thường: {preview.filter(s=>s.seat_type==='REGULAR').length} · VIP: {preview.filter(s=>s.seat_type==='VIP').length} · Đôi: {preview.filter(s=>s.seat_type==='COUPLE').length}</p>
               <p className="text-xs text-gray-600">Mỗi vị trí ghế đôi là một mục đặt vé theo nghiệp vụ hiện tại. Sơ đồ được tạo tự động cùng phòng, không cần thêm từng ghế.</p>
@@ -260,7 +266,7 @@ const RoomFormPage = () => {
               </button>
               <button
                 type="submit"
-                disabled={loading||(!isEditing&&!preview.length)}
+                disabled={loading||!preview.length||(isEditing&&!existing)}
                 className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {loading ? (
@@ -274,8 +280,8 @@ const RoomFormPage = () => {
           </form>
         </div>
       </div>
-    </AdminLayout>
+    </>
   )
 }
 
-export default RoomFormPage
+export default withOperations('rooms', RoomFormPage)

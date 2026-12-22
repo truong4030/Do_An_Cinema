@@ -8,6 +8,7 @@ const SeatGrid = ({
   lockedSeats = [],
   bookedSeats = [],
   onSeatClick,
+  onManageSeat,
   showScreen = true,
   showEntrance = true,
   showLegend = true,
@@ -93,6 +94,7 @@ const SeatGrid = ({
   }
 
   const handleSeatClick = (seat) => {
+    if (colorScheme==='admin' && onManageSeat) return onManageSeat(seat)
     if (!interactive || !onSeatClick) return
     onSeatClick(seat)
   }
@@ -129,7 +131,7 @@ const SeatGrid = ({
                       {rowSeats.map(seat => {
                           const seatNumber=String(seat.seat_number)
                           const isCoupleType = seat.seat_type === 'COUPLE'
-                          const canClick = interactive && onSeatClick && seat.status==='AVAILABLE' && !isSeatBooked(seat,bookedSeats) && (!isSeatLocked(seat,lockedSeats)||selectedSeats.some(s=>s.id===seat.id))
+                          const canClick = (colorScheme==='admin' && !!onManageSeat) || interactive && onSeatClick && seat.status==='AVAILABLE' && !isSeatBooked(seat,bookedSeats) && (!isSeatLocked(seat,lockedSeats)||selectedSeats.some(s=>s.id===seat.id))
                           
                           return (
                             <button
@@ -137,6 +139,8 @@ const SeatGrid = ({
                               key={seat.id||`${row}-${seatNumber}`}
                               onClick={() => handleSeatClick(seat)}
                               disabled={!canClick}
+                              style={onManageSeat && colorScheme==='admin' ? {cursor:'pointer'} : undefined}
+                              aria-label={onManageSeat && colorScheme==='admin' ? `Chỉnh sửa ghế ${row}${seatNumber}` : undefined}
                               className={`${isCoupleType ? 'w-12' : 'w-8'} h-8 border-2 rounded text-xs font-semibold transition-all hover:scale-110 ${getSeatColor(seat)}`}
                               title={`${row}${seatNumber.padStart(2, '0')} - ${getSeatTypeLabel(seat.seat_type)}`}
                             >

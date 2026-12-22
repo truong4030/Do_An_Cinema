@@ -6,8 +6,8 @@ import (
 
 	"movie-service/internal/container"
 	"movie-service/internal/module/movie/transport/grpc"
-	seatBiz "movie-service/internal/module/seat/business"
-	showTimeBiz "movie-service/internal/module/showtime/business"
+ "github.com/samber/do"
+ "github.com/uptrace/bun"
 
 	pb "movie-service/proto/pb"
 
@@ -22,19 +22,13 @@ func ServeGRPC() *cli.Command {
 		Action: func(c *cli.Context) error {
 			i := container.NewContainer()
 
-			showtimeBiz, err := showTimeBiz.NewBusiness(i)
-			if err != nil {
-				return fmt.Errorf("failed to create showtime business: %w", err)
-			}
-
-			seatBiz, err := seatBiz.NewBusiness(i)
-			if err != nil {
-				return fmt.Errorf("failed to create seat business: %w", err)
-			}
+            db,err:=do.Invoke[*bun.DB](i)
+            if err!=nil{return fmt.Errorf("failed to create branch reader: %w",err)}
+            reader:=grpc.NewBranchReader(db)
 
 			s := grpc_server.NewServer()
 
-			grpcServer := grpc.NewMovieGRPCServer(showtimeBiz, seatBiz)
+			grpcServer := grpc.NewMovieGRPCServer(reader, reader)
 			pb.RegisterMovieServiceServer(s, grpcServer)
 
 			lis, err := net.Listen("tcp", ":50053")

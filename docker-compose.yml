@@ -163,6 +163,16 @@ services:
       redis:
         condition: service_started
 
+  cinema-service:
+    build: ./cinema-service
+    environment:
+      DB_DSN: postgres://postgres:postgres@postgres:5432/cinema_app?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   concession-service:
     build: ./concession-service
     environment:
@@ -194,6 +204,8 @@ services:
       # Set the SePay API Key here; SePay sends it as "Authorization: Apikey <key>".
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
       - SEPAY_WEBHOOK_TOKEN=${SEPAY_WEBHOOK_TOKEN:-}
+      - SEPAY_RECEIVER_ACCOUNT=${SEPAY_RECEIVER_ACCOUNT:-}
+      - SEPAY_RECEIVER_BANK=${SEPAY_RECEIVER_BANK:-}
       - DB_CONNECTION=postgres
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -280,6 +292,11 @@ services:
     container_name: analytics-service
     env_file:
       - ./analytics-service/.env
+    environment:
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the repository-root .env}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=cinema_app
     ports:
       - "8087:8087"
     restart: unless-stopped

@@ -1,18 +1,21 @@
 import apiClient from './apiClient'
 
 export const chatbotService = {
-  sendMessage: async (message, conversationId = null) => {
+  sendMessage: async (message, conversationId = null, context = {}) => {
     try {
       const response = await apiClient.post('/chatbot/message', {
         message,
         conversation_id: conversationId,
+        branch_id: context.branchId || undefined,
+        showtime_id: context.showtimeId || undefined,
         booking_id: window.location.pathname.match(/^\/booking\/([^/]+)\/(checkout|payment)$/)?.[1],
       }, {
+        signal: context.signal,
         timeout: 180000,
       })
       return response.data
     } catch (error) {
-      console.error('Error sending message to chatbot:', error)
+      if (context.signal?.aborted) return null
       return {
         success: false,
         message: error.response?.data?.message || 'Có lỗi xảy ra khi gửi tin nhắn',

@@ -1,28 +1,15 @@
-import { useState } from 'react'
-import { FaFilm, FaClock, FaCalendar, FaStar, FaSpinner } from 'react-icons/fa'
-import { showtimeService } from '../services/showtimeApi'
+import { useNavigate } from 'react-router-dom'
+import { FaFilm, FaClock, FaCalendar, FaStar } from 'react-icons/fa'
 
 export default function MovieListItem({
   movie,
-  onShowtimesLoaded,
   formatDate,
   formatDuration,
 }) {
-  const [isLoadingShowtimes, setIsLoadingShowtimes] = useState(false)
-
-  const handleViewShowtimes = async (e) => {
+  const navigate=useNavigate()
+  const handleViewShowtimes=e=>{
     e.preventDefault()
-    setIsLoadingShowtimes(true)
-    try {
-      const response = await showtimeService.getShowtimesByMovie(movie.id, true)
-
-      const showtimesData = response.data?.data || response.data || []
-      onShowtimesLoaded(movie.id, showtimesData)
-    } catch (error) {
-      onShowtimesLoaded(movie.id, [])
-    } finally {
-      setIsLoadingShowtimes(false)
-    }
+    navigate('/showtimes?movie_id='+encodeURIComponent(movie.id))
   }
 
   return (
@@ -117,17 +104,9 @@ export default function MovieListItem({
           <button
             type="button"
             onClick={handleViewShowtimes}
-            disabled={isLoadingShowtimes}
             className="w-full bg-gradient-to-r from-red-600 to-red-800 text-white text-center py-2 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300 font-medium hover:from-red-700 hover:to-red-900 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
-            {isLoadingShowtimes ? (
-              <>
-                <FaSpinner className="animate-spin text-sm" />
-                Đang tải...
-              </>
-            ) : (
-              'Xem lịch chiếu'
-            )}
+            Xem lịch chiếu
           </button>
         </div>
       )}

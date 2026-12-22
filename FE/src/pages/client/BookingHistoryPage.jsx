@@ -219,6 +219,7 @@ export default function BookingHistoryPage() {
                         <h3 className="text-xl font-bold text-white mb-2">
                           {booking.movie_title || 'Phim không xác định'}
                         </h3>
+                          {booking.branch_name&&<p className="text-sm text-gray-300 mt-1">{booking.branch_code} – {booking.branch_name}{booking.branch_address?' · '+booking.branch_address:''}</p>}
                         <div className="flex items-center space-x-4 text-gray-400 text-sm">
                           <div className="flex items-center space-x-1">
                             <FaCalendarAlt className="w-4 h-4" />

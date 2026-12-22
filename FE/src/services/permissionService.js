@@ -1,110 +1,49 @@
 import apiClient from './apiClient'
 
-// Helper function to decode JWT token
-const decodeToken = (token) => {
-  try {
-    const base64Url = token.split('.')[1]
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    )
-    return JSON.parse(jsonPayload)
-  } catch (error) {
-    console.error('Error decoding token:', error)
-    return null
-  }
-}
-
+const base = '/admin/cinemas/access'
+const body = res => res.data.data
 export const permissionService = {
-  // Get all roles with their permissions
-  getAllRoles: async () => {
-    const response = await apiClient.get('/roles')
-    return response.data
-  },
-
-  // Get all available permissions
-  getAllPermissions: async () => {
-    const response = await apiClient.get('/permissions')
-    return response.data
-  },
-
-  // Get permissions for a specific role
-  getRolePermissions: async (roleId) => {
-    const response = await apiClient.get(`/roles/${roleId}/permissions`)
-    return response.data
-  },
-
-  // Update permissions for a role (bulk)
-  updateRolePermissions: async (roleId, permissionIds) => {
-    const response = await apiClient.put(`/roles/${roleId}/permissions`, {
-      permission_ids: permissionIds
-    })
-    return response.data
-  },
-
-  // Assign single permission to role
-  assignPermission: async (roleId, permissionId) => {
-    const response = await apiClient.post(`/roles/${roleId}/permissions`, {
-      permission_id: permissionId
-    })
-    return response.data
-  },
-
-  // Unassign permission from role
-  unassignPermission: async (roleId, permissionId) => {
-    const response = await apiClient.delete(`/roles/${roleId}/permissions/${permissionId}`)
-    return response.data
-  },
-
-  // Refresh admin user info with latest permissions from database
-  refreshAdminUserInfo: async () => {
-    try {
-      const adminToken = localStorage.getItem('adminToken')
-      const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}')
-
-      if (!adminToken || !adminUser.id) {
-        console.error('No admin token or user info found')
-        return false
-      }
-
-      // Decode token to get roleId
-      const decoded = decodeToken(adminToken)
-      const roleId = decoded?.roleId || adminUser.roleId
-
-      if (!roleId) {
-        console.error('No roleId found in token or user info')
-        return false
-      }
-
-      // Fetch latest permissions for the role
-      const rolePermsRes = await permissionService.getRolePermissions(roleId)
-      if (rolePermsRes.success && rolePermsRes.data) {
-        const permissions = (rolePermsRes.data.permissions || []).map(p => p.code)
-
-        // Update adminUser with new permissions
-        const updatedAdminUser = {
-          ...adminUser,
-          permissions: permissions
-        }
-
-        // Save to localStorage
-        localStorage.setItem('adminUser', JSON.stringify(updatedAdminUser))
-        
-        // Dispatch event to notify components
-        window.dispatchEvent(new Event('adminUserUpdated'))
-        
-        return true
-      }
-      return false
-    } catch (error) {
-      console.error('Error refreshing admin user info:', error)
-      return false
+  me: () => apiClient.get(base + '/me').then(body),
+  policy: () => apiClient.get(base + '/policy').then(body),
+  save: (revision, grants) => apiClient.put(base + '/policy', {revision, grants}).then(body),
+  history: () => apiClient.get(base + '/history').then(body),
+  assignments: () => apiClient.get(base + '/assignments').then(body),
+  transfer: (id,previous,branches) => apiClient.put(base + '/assignments/' + encodeURIComponent(id),{previous,branches}).then(body),
+}
+export const roleNames = {admin:'Quản trị viên',manager_staff:'Quản lý rạp',ticket_staff:'Nhân viên bán vé'}
+export const currentStaff = () => JSON.parse(localStorage.getItem('adminUser') || '{}')
+export const has = (code,user=currentStaff()) => !!user.permissions?.includes(code)
+export const refreshAccess = () => window.dispatchEvent(new Event('accessChanged'))
+export const destinations = {
+  dashboard:'dashboard_view', cinemas:'branch_manage', permissions:'permission_manage', staff:'staff_manage',
+  'branch-workspace':['branch_manage','branch_setup','room_view','stock_price','stock_manage','stock_history'],
+  rooms:'room_view', seats:'seat_manage', showtimes:'showtime_manage', movies:'movie_manage',
+  'box-office':'pos_sell', 'ticket-search':'ticket_view', 'concession-orders':'concession_fulfill',
+  concessions:'concession_manage', vouchers:'voucher_manage', revenue:'report_view', news:'news_manage',
+  'chatbot-documents':'chatbot_documents','chatbot-catalog':'chatbot_catalog',
+}
+export function canOpen(path,user=currentStaff()){
+  const [, ,key,sub] = path.split('/')
+  const code = key==='rooms' && sub ? 'room_manage' : destinations[key]
+  return Array.isArray(code) ? code.some(c=>has(c,user)) : !!code && has(code,user)
+}
+export function landing(user){
+  const paths = user.role==='ticket_staff' ? ['box-office','ticket-search','concession-orders','dashboard'] : Object.keys(destinations)
+  return paths.map(p=>'/admin/'+p).find(path=>canOpen(path,user))
+}
+export function changeGrants(rules, initial, selected, enabled){
+  const next = new Set(initial)
+  const visit = code => {
+    const rule = rules.find(r=>r.code===code)
+    if(!rule || rule.locked || next.has(code)===enabled) return
+    if(enabled){
+      next.add(code)
+      rule.requires.forEach(visit)
+    } else {
+      next.delete(code)
+      rules.filter(r=>r.requires.includes(code)).forEach(r=>visit(r.code))
     }
   }
+  selected.forEach(visit)
+  return [...next].sort()
 }
-
-// Export refreshAdminUserInfo for convenience
-export const refreshAdminUserInfo = permissionService.refreshAdminUserInfo

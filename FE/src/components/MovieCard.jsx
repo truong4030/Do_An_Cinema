@@ -1,24 +1,11 @@
-import { useState } from 'react'
-import { FaPlay, FaTicketAlt, FaStar, FaSpinner } from 'react-icons/fa'
+import { FaPlay, FaTicketAlt, FaStar } from 'react-icons/fa'
 import { Link, useNavigate } from 'react-router-dom'
-import { showtimeService } from '../services/showtimeApi'
 
 export default function MovieCard({ movie }) {
   const navigate = useNavigate()
-  const [isLoadingShowtimes, setIsLoadingShowtimes] = useState(false)
-
-  const handleViewShowtimes = async (e) => {
+  const handleViewShowtimes=e=>{
     e.preventDefault()
-    setIsLoadingShowtimes(true)
-    try {
-      await showtimeService.getShowtimesByMovie(movie.id, true)
-      navigate(`/showtimes?movie_id=${movie.id}`)
-    } catch (error) {
-      console.error('Error fetching showtimes:', error)
-      navigate(`/showtimes?movie_id=${movie.id}`)
-    } finally {
-      setIsLoadingShowtimes(false)
-    }
+    navigate('/showtimes?movie_id='+encodeURIComponent(movie.id))
   }
 
   return (
@@ -66,17 +53,9 @@ export default function MovieCard({ movie }) {
           </p>
           <button
             onClick={handleViewShowtimes}
-            disabled={isLoadingShowtimes}
             className="block w-full bg-red-600 hover:bg-red-700 disabled:bg-red-600/50 text-white text-center py-2 rounded-md text-sm font-medium transition-colors duration-300 flex items-center justify-center gap-2"
           >
-            {isLoadingShowtimes ? (
-              <>
-                <FaSpinner className="animate-spin w-4 h-4" />
-                Đang tải...
-              </>
-            ) : (
-              'Xem lịch chiếu'
-            )}
+            Xem lịch chiếu
           </button>
         </div>
       </div>

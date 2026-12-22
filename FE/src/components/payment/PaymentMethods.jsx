@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FaCopy, FaWallet, FaCheck, FaMoneyBillWave } from 'react-icons/fa'
 import { ethers } from 'ethers'
 import Toast from '../Toast'
 import apiClient from '../../services/apiClient'
+import { bankTransferFor } from '../../services/bankTransfer'
 
-const getBankTransferCode = (bookingId) => {
-  return bookingId.replace(/-/g, '').toUpperCase()
-}
+// Disabled until the server issues a trusted crypto quote and validates the receiver/chain.
+const CRYPTO_ENABLED = false
 
 const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManualConfirm = null, theme = 'dark', holdExpired = false }) => {
   const [paymentMethod, setPaymentMethod] = useState(isBoxOffice ? 'cash' : 'vnd')
-  const [qrCodeUrl, setQrCodeUrl] = useState('')
+  const [snapshot, setSnapshot] = useState(null)
+  const [pollFailed, setPollFailed] = useState(false)
+  const payment = snapshot?.booking_id === booking?.id ? snapshot : null
+  const transfer = bankTransferFor(booking, payment)
+  const onSuccess = useRef(onPaymentSuccess)
+  useEffect(() => { onSuccess.current = onPaymentSuccess }, [onPaymentSuccess])
 
   const isLight = theme === 'light'
   const bgPrimary = isLight ? 'bg-white' : 'bg-gray-900'
@@ -45,53 +50,53 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   useEffect(() => {
-    if (booking) {
-      const acc = '8789617082005'
-      const bank = 'MBBANK'
-      const bankCode = getBankTransferCode(booking.id)
-      const des = `QH${bankCode}`
-      const amount = Math.round(booking.total_amount)
-      const qrUrl = `https://qr.sepay.vn/img?acc=${acc}&bank=${bank}&amount=${amount}&des=${des}`
-      setQrCodeUrl(qrUrl)
+    if (CRYPTO_ENABLED) {
+      fetchCryptoPrices().then()
+      checkWalletConnection().then()
     }
-  }, [booking])
-
-  useEffect(() => {
-    fetchCryptoPrices().then()
-    checkWalletConnection().then()
   }, [])
 
   useEffect(() => {
     if (!booking || paymentMethod !== 'vnd' || paymentSuccess || paymentExpired) return
 
     let cancelled = false
-
+    let timeout
     const checkPaymentStatus = async () => {
       try {
         const response = await apiClient.get(`/payments/booking/${booking.id}`)
-        if (!cancelled && response.data?.data?.status === 'COMPLETED') {
+        if (cancelled) return
+        const current = response.data?.data
+        if (!response.data?.success || current?.booking_id !== booking.id) throw new Error()
+        setPollFailed(false)
+        setSnapshot(current)
+        if (current.status === 'COMPLETED') {
           setPaymentSuccess(true)
           showToast('Thanh toán thành công!', 'success')
-          setTimeout(() => {
-            onPaymentSuccess()
-          }, 1500)
-        } else if (!cancelled && response.data?.data?.status === 'FAILED') {
-          setPaymentExpired(true)
-          showToast('Đã hết hạn thanh toán. Vui lòng đặt vé lại.', 'warning')
+          return
         }
-      } catch (err) {
-        // Payment may not be created yet; the next poll will retry.
+        if (current.status === 'FAILED') {
+          setPaymentExpired(true)
+          return
+        }
+      } catch {
+        if (cancelled) return
+        setSnapshot(null)
+        setPollFailed(true)
       }
+      timeout = setTimeout(checkPaymentStatus, 3000)
     }
-
     checkPaymentStatus()
-    const intervalId = setInterval(checkPaymentStatus, 3000)
-
     return () => {
       cancelled = true
-      clearInterval(intervalId)
+      clearTimeout(timeout)
     }
-  }, [booking, paymentMethod, paymentSuccess, paymentExpired, onPaymentSuccess])
+  }, [booking, paymentMethod, paymentSuccess, paymentExpired])
+
+  useEffect(() => {
+    if (paymentMethod !== 'vnd' || !paymentSuccess || payment?.status !== 'COMPLETED') return
+    const timeout = setTimeout(() => onSuccess.current(), 1500)
+    return () => clearTimeout(timeout)
+  }, [paymentMethod, paymentSuccess, payment])
 
   useEffect(() => {
     if (booking && ethUsdPrice && vndUsdRate) {
@@ -219,7 +224,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleCryptoPayment = async () => {
-    if (holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)) return
+    if (!CRYPTO_ENABLED || holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)) return
     if (!walletAddress) {
       showToast('Please connect your wallet first!', 'warning')
       return
@@ -291,7 +296,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleCashPayment = async () => {
-    if (!onManualConfirm) return
+    if (!onManualConfirm || holdExpired || paymentExpired || paymentSuccess) return
 
     try {
       setConfirmingManually(true)
@@ -309,11 +314,11 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
   }
 
   const handleManualConfirm = async () => {
-    if (!onManualConfirm) return
+    if (!onManualConfirm || holdExpired || paymentExpired || paymentSuccess || paymentMethod !== 'vnd') return
 
     try {
       setConfirmingManually(true)
-      const method = paymentMethod === 'vnd' ? 'BANK_TRANSFER' : 'CRYPTOCURRENCY'
+      const method = 'BANK_TRANSFER'
       await onManualConfirm(method)
       setPaymentSuccess(true)
       showToast('Đã xác nhận thanh toán!', 'success')
@@ -368,7 +373,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           </button>
         )}
         <button
-          onClick={() => setPaymentMethod('vnd')}
+          onClick={() => { if (paymentMethod !== 'vnd') setSnapshot(null); setPaymentMethod('vnd') }}
           className={`flex-1 py-3 px-6 rounded-lg font-semibold transition-colors duration-300 ${
             paymentMethod === 'vnd'
               ? 'bg-red-600 text-white'
@@ -378,8 +383,8 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           Chuyển khoản VND
         </button>
         <button
-          disabled={holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)}
-          title={(Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0) ? "Đơn có voucher hoặc bỏng nước chỉ thanh toán VND" : ""}
+          disabled={!CRYPTO_ENABLED || holdExpired || (Number(booking?.discount_amount)>0 || Number(booking?.concession_amount)>0)}
+          title="Tạm dừng crypto để bảo đảm đối soát và xác thực số tiền từ máy chủ"
           onClick={() => setPaymentMethod('crypto')}
           className={`flex-1 py-3 px-6 rounded-lg font-semibold transition-colors duration-300 flex items-center justify-center gap-2 ${
             paymentMethod === 'crypto'
@@ -411,7 +416,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
             </div>
             <button
               onClick={handleCashPayment}
-              disabled={confirmingManually || paymentSuccess}
+              disabled={confirmingManually || paymentSuccess || holdExpired || paymentExpired}
               className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-700 text-white py-4 rounded-lg font-bold text-lg transition-colors duration-300"
             >
               {confirmingManually ? 'Đang xác nhận...' : paymentSuccess ? 'Đã xác nhận' : 'Đã nhận tiền mặt'}
@@ -419,16 +424,26 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           </div>
         )}
 
-        {paymentMethod === 'vnd' && (
+        {paymentMethod === 'vnd' && !paymentSuccess && (
           (paymentExpired || holdExpired) ? (
             <div className="rounded-lg border border-red-600 bg-red-900/30 p-6 text-center" role="alert">
               <p className="text-lg font-semibold text-red-300">Đã hết thời gian thanh toán</p>
               <p className="mt-2 text-sm text-gray-300">
-                Booking đã bị hủy và ghế được giải phóng. Vui lòng tạo booking mới để tiếp tục.
+                Thời gian giữ ghế đã kết thúc. Vui lòng không chuyển tiền cho đơn này.
               </p>
               <p className="mt-2 text-sm text-yellow-300">
                 Nếu bạn đã chuyển khoản, vui lòng liên hệ nhân viên để được hỗ trợ đối soát.
               </p>
+            </div>
+          ) : !transfer ? (
+            <div role="status" className={`p-6 rounded-lg text-center ${bgSecondary} ${textPrimary}`}>
+              {payment?.review_required
+                ? 'Giao dịch đang chờ nhân viên đối soát. Vui lòng không chuyển tiền thêm.'
+                : pollFailed
+                  ? 'Chưa kiểm tra được trạng thái thanh toán. Hệ thống đang thử lại. Vui lòng chưa chuyển tiền.'
+                  : !payment
+                    ? 'Đang kiểm tra thông tin chuyển khoản…'
+                    : 'Chưa có thông tin chuyển khoản hợp lệ. Vui lòng liên hệ nhân viên và chưa chuyển tiền.'}
             </div>
           ) : (
           <>
@@ -441,7 +456,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
               <div className="flex flex-col items-center">
                 <h3 className={`text-lg font-semibold ${textPrimary} mb-4`}>Mã QR thanh toán</h3>
                 <div className="bg-white p-4 rounded-lg">
-                  <img src={qrCodeUrl} alt="QR Code" className="w-64 h-64" />
+                  <img src={transfer.qrUrl} referrerPolicy="no-referrer" alt="QR Code" className="w-64 h-64" />
                 </div>
                 <p className={`text-sm ${textSecondary} mt-4 text-center`}>
                   Quét mã QR bằng app ngân hàng để thanh toán
@@ -454,9 +469,9 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
                   <div className={`${bgSecondary} p-4 rounded-lg`}>
                     <p className={`text-sm ${textSecondary} mb-1`}>Ngân hàng</p>
                     <div className="flex justify-between items-center">
-                      <p className={`${textPrimary} font-semibold`}>MB Bank (MBBANK)</p>
+                      <p className={`${textPrimary} font-semibold`}>{transfer.bank}</p>
                       <button
-                        onClick={() => copyToClipboard('MBBANK')}
+                        onClick={() => copyToClipboard(transfer.bank)}
                         className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1"
                       >
                         <FaCopy /> Sao chép
@@ -467,9 +482,9 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
                   <div className={`${bgSecondary} p-4 rounded-lg`}>
                     <p className={`text-sm ${textSecondary} mb-1`}>Số tài khoản</p>
                     <div className="flex justify-between items-center">
-                      <p className={`${textPrimary} font-semibold`}>8789617082005</p>
+                      <p className={`${textPrimary} font-semibold`}>{transfer.account}</p>
                       <button
-                        onClick={() => copyToClipboard('8789617082005')}
+                        onClick={() => copyToClipboard(transfer.account)}
                         className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1"
                       >
                         <FaCopy /> Sao chép
@@ -484,7 +499,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
                         {formatPrice(booking?.total_amount)}
                       </p>
                       <button
-                        onClick={() => copyToClipboard(Math.round(booking?.total_amount).toString())}
+                        onClick={() => copyToClipboard(String(transfer.amount))}
                         className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1"
                       >
                         <FaCopy /> Sao chép
@@ -495,9 +510,9 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
                   <div className={`${bgSecondary} p-4 rounded-lg border-2 border-yellow-600`}>
                     <p className={`text-sm ${textSecondary} mb-1`}>Nội dung chuyển khoản</p>
                     <div className="flex justify-between items-center gap-3">
-                      <p className="text-yellow-400 font-bold break-all pr-2">QH{getBankTransferCode(booking?.id)}</p>
+                      <p className="text-yellow-400 font-bold break-all pr-2">{transfer.description}</p>
                       <button
-                        onClick={() => copyToClipboard(`QH${getBankTransferCode(booking?.id)}`)}
+                        onClick={() => copyToClipboard(transfer.description)}
                         className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 flex-shrink-0"
                       >
                         <FaCopy /> Sao chép
@@ -515,7 +530,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
               <div className={`mt-6 pt-6 border-t ${borderColor}`}>
                 <button
                   onClick={handleManualConfirm}
-                  disabled={confirmingManually || paymentSuccess}
+                  disabled={confirmingManually || paymentSuccess || holdExpired || paymentExpired}
                   className="w-full bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-700 text-white py-3 rounded-lg font-semibold transition-colors duration-300"
                 >
                   {confirmingManually ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền (Thủ công)'}
@@ -529,7 +544,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
           )
         )}
 
-        {paymentMethod === 'crypto' && (
+        {CRYPTO_ENABLED && paymentMethod === 'crypto' && (
           <>
             <div className="text-center mb-8">
               <h2 className={`text-2xl font-bold ${textPrimary} mb-2`}>Thanh toán bằng Cryptocurrency</h2>
@@ -620,7 +635,7 @@ const PaymentMethods = ({ booking, onPaymentSuccess, isBoxOffice = false, onManu
                   {isBoxOffice && onManualConfirm && (
                     <button
                       onClick={handleManualConfirm}
-                      disabled={confirmingManually || paymentSuccess}
+                      disabled={confirmingManually || paymentSuccess || holdExpired || paymentExpired}
                       className="w-full bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-700 text-white py-3 rounded-lg font-semibold transition-colors duration-300"
                     >
                       {confirmingManually ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền (Thủ công)'}
