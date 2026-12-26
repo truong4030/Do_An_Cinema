@@ -6,13 +6,8 @@ import type { Chat } from '../models/index.js'
 import { CACHE_TTL_12_HOUR, type CacheManager } from '../pkg/caching/index.js'
 import type { KeyManager } from '../pkg/keyManager/index.js'
 import type { QuestionResponse, SimilarDocument } from '../types/index.js'
-import {
-    isServiceUnavailable,
-    logger,
-    retryWithApiKey,
-    validateAndSanitizeContext,
-    validateQuestion,
-} from '../utils/index.js'
+import { logger, validateAndSanitizeContext, validateQuestion } from '../utils/index.js'
+import { geminiRequest, TemporaryGeminiError } from './GeminiRequest.js'
 import { CinemaDataService } from './CinemaDataService.js'
 import type { Cinema } from './CinemaLookup.js'
 import type { EmbeddingService } from './EmbeddingService.js'
@@ -64,9 +59,11 @@ export class ChatService {
             }
         }
 
-        const questionEmbedding = await this.embeddingService.embeddingText(sanitizedQuestion)
+        const questionEmbedding = await this.embeddingService.embedQuestion(sanitizedQuestion)
 
+        const searchStarted = Date.now()
         const similarDocuments = await this.getSimilarChunks(questionEmbedding, 0.3, 2)
+        logger.info('Chatbot document lookup completed', { elapsedMs: Date.now() - searchStarted })
 
         const context = this.buildContext(similarDocuments, liveContext)
 
@@ -147,48 +144,39 @@ Hãy trả lời câu hỏi của khách hàng dựa trên thông tin tham khả
 
         const prompt = systemRole + userDataSection
 
-        const primaryModel = process.env.CHAT_MODEL || 'gemini-3.8-flash'
-        const fallbackModel = process.env.CHAT_FALLBACK_MODEL || 'gemini-3.5-flash-lite'
-        let useFallbackModel = false
-
-        const responseText = await retryWithApiKey(this.keyManager, async (apiKey) => {
-            const ai = new GoogleGenAI({ apiKey })
-
-            const generateWithModel = (model: string) =>
-                ai.models.generateContent({
+        const lite = 'gemini-3.5-flash-lite'
+        const primaryModel = process.env.CHAT_MODEL?.trim() || lite
+        // Older installations specify only CHAT_MODEL=gemini-3.8-flash.
+        const fallbackModel =
+            process.env.CHAT_FALLBACK_MODEL?.trim() || (primaryModel === lite ? 'gemini-3.8-flash' : lite)
+        const generate = (model: string, stage: 'primary' | 'fallback') =>
+            geminiRequest(stage, async (abortSignal, timeout) => {
+                const apiKey = this.keyManager.getNextKey()
+                if (!apiKey) throw new Error('No API key available')
+                const ai = new GoogleGenAI({ apiKey })
+                const response = await ai.models.generateContent({
                     model,
                     contents: prompt,
                     config: {
                         maxOutputTokens: 1000,
                         temperature: 0.7,
+                        abortSignal,
+                        httpOptions: { timeout },
                     },
                 })
+                const text = response.text?.trim()
+                if (!text) throw new TemporaryGeminiError(false)
+                return text
+            })
 
-            if (useFallbackModel) {
-                const response = await generateWithModel(fallbackModel)
-                return response.text
+        let responseText: string
+        try {
+            responseText = await generate(primaryModel, 'primary')
+        } catch (error) {
+            if (!(error instanceof TemporaryGeminiError) || !error.canFallback || fallbackModel === primaryModel) {
+                throw error
             }
-
-            try {
-                const response = await generateWithModel(primaryModel)
-                return response.text
-            } catch (error) {
-                if (fallbackModel === primaryModel || !isServiceUnavailable(error)) {
-                    throw error
-                }
-
-                logger.warn('Primary chat model unavailable; trying fallback model', {
-                    primaryModel,
-                    fallbackModel,
-                })
-                useFallbackModel = true
-                const response = await generateWithModel(fallbackModel)
-                return response.text
-            }
-        })
-
-        if (!responseText) {
-            return ''
+            responseText = await generate(fallbackModel, 'fallback')
         }
 
         if (!this.validateResponse(responseText)) {

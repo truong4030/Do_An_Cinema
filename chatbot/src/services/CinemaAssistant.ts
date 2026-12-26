@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken'
 import type { Pool } from 'pg'
+import { CatalogItemDatastore } from '../datastore/CatalogItemDatastore.js'
 import type { CacheManager } from '../pkg/caching/index.js'
 import { adviseVoucher, isVoucherQuestion, isWalletQuestion } from './VoucherAdvisor.js'
 import {
@@ -66,6 +67,19 @@ function details(b: Cinema) {
     return [branchLabel(b), b.address || 'Địa chỉ đang cập nhật', b.city, b.phone]
         .filter(Boolean)
         .join(' · ')
+}
+
+// Parking is a shared service. Check the current catalog before generic price
+// or address rules route the question to ticket prices or cinema locations.
+function parkingQuery(q: string) {
+    if (!/\b(?:(?:gui|giu|do|bai) xe|gui o to)\b/.test(q)) return
+    if (/\b(gia ve|lich chieu|suat chieu|combo|doi ve|hoan ve|voucher)\b/.test(q)) return
+    const bike = /\bxe may\b/.test(q)
+    const car = /\b(o to|oto|xe hoi)\b/.test(q)
+    if (/\bxe dap\b/.test(q)) return /\bxe dap\b/
+    if (bike && !car) return /\bxe may\b/
+    if (car && !bike) return /\b(o to|oto|xe hoi)\b/
+    return /\bxe\b|\bo to\b|\boto\b/
 }
 
 function formatSlot(slot: Slot, index: number, detailed: boolean) {
@@ -237,6 +251,24 @@ export class CinemaAssistant {
         const intent =
             (index ? 'seats' : direct) || followUp || (matches.length ? 'address' : undefined)
         if (id && !branch) return pick('Rạp đã chọn hiện không mở bán.')
+        const vehicle = parkingQuery(q)
+        if (vehicle) {
+            const items = await new CatalogItemDatastore(this.pool).getActiveItems()
+            const parking = items.filter((item) => {
+                const name = fold(item.name)
+                return item.item_type === 'service' &&
+                    /\b(gui|giu|do|bai) (xe|o to|oto)\b/.test(name) && vehicle.test(name)
+            })
+            if (branch && previous?.branchId !== branch.id) await save({ branchId: branch.id })
+            const answer = parking.map((item) => {
+                const price = item.price === 0 ? 'miễn phí' : money(item.price)
+                return [item.name + ' – ' + price, item.description].filter(Boolean).join('. ')
+            }).join('\n')
+            return {
+                branch,
+                answer: answer || 'Chưa có thông tin gửi xe phù hợp. Bạn vui lòng hỏi quầy hỗ trợ của rạp.',
+            }
+        }
         if (!intent) return { branch }
         if (!branch) {
             pending.intent = intent
